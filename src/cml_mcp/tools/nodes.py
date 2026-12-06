@@ -34,8 +34,17 @@ import httpx
 from fastmcp import Context, FastMCP
 from fastmcp.exceptions import ToolError
 
-from cml_mcp.cml.simple_webserver.schemas.common import Coordinate, DefinitionID, TagArray, UUID4Type
-from cml_mcp.cml.simple_webserver.schemas.nodes import CpuLimit, Cpus, DiskSpace, Node, NodeConfigurationContent, NodeCreate, Ram
+from cml_mcp.cml.simple_webserver.schemas.common import Coordinate, DefinitionID, PinnedComputeID, TagArray, UUID4Type
+from cml_mcp.cml.simple_webserver.schemas.nodes import (
+    CpuLimit,
+    Cpus,
+    DiskSpace,
+    Node,
+    NodeConfigurationContent,
+    NodeCreate,
+    NodeUpdate,
+    Ram,
+)
 from cml_mcp.cml_client import CMLClient
 from cml_mcp.tools.dependencies import elicit_confirmation, get_cml_client_dep
 from cml_mcp.tools.model_helpers import build_payload, field_from
@@ -184,6 +193,77 @@ def register_tools(mcp: FastMCP) -> None:  # noqa: C901
             raise ToolError(f"HTTP error {e.response.status_code}: {e.response.text}") from e
         except Exception as e:
             logger.exception("Error adding CML node to lab %s", lab_id)
+            raise ToolError(e) from e
+
+    # Source schema: NodeUpdate (cml/simple_webserver/schemas/nodes.py)
+    # Exposed: label, x, y, image_definition, tags, configuration, parameters, ram, cpu_limit, data_volume,
+    #          boot_disk_size, hide_links, priority, pyats, cpus, pinned_compute_id
+    # Omitted: (none - all user-meaningful fields exposed)
+    @mcp.tool(
+        annotations={
+            "title": "Modify a CML Node",
+            "readOnlyHint": False,
+            "destructiveHint": False,
+            "idempotentHint": True,
+        },
+    )
+    async def modify_cml_node(
+        lab_id: UUID4Type,
+        node_id: UUID4Type,
+        label: Annotated[str | None, field_from(NodeUpdate, "label")] = None,
+        x: Annotated[Coordinate | None, field_from(NodeUpdate, "x")] = None,
+        y: Annotated[Coordinate | None, field_from(NodeUpdate, "y")] = None,
+        image_definition: Annotated[DefinitionID | None, field_from(NodeUpdate, "image_definition")] = None,
+        tags: Annotated[TagArray | None, field_from(NodeUpdate, "tags")] = None,
+        configuration: Annotated[str | dict | list[dict] | None, field_from(NodeUpdate, "configuration")] = None,
+        parameters: Annotated[dict[str, str | None] | None, field_from(NodeUpdate, "parameters")] = None,
+        ram: Annotated[Ram, field_from(NodeUpdate, "ram")] = None,
+        cpu_limit: Annotated[CpuLimit, field_from(NodeUpdate, "cpu_limit")] = None,
+        data_volume: Annotated[DiskSpace, field_from(NodeUpdate, "data_volume")] = None,
+        boot_disk_size: Annotated[DiskSpace, field_from(NodeUpdate, "boot_disk_size")] = None,
+        hide_links: Annotated[bool | None, field_from(NodeUpdate, "hide_links")] = None,
+        priority: Annotated[int | None, field_from(NodeUpdate, "priority")] = None,
+        pyats: Annotated[dict[str, str | None] | None, field_from(NodeUpdate, "pyats")] = None,
+        cpus: Annotated[Cpus, field_from(NodeUpdate, "cpus")] = None,
+        pinned_compute_id: Annotated[PinnedComputeID | None, field_from(NodeUpdate, "pinned_compute_id")] = None,
+    ) -> bool:
+        """
+        Update properties of a node in a lab. Only supplied fields are changed.
+
+        Optional: label, x/y coordinates, image_definition, tags, configuration, parameters, ram, cpu_limit,
+        data_volume, boot_disk_size, hide_links, priority, pyats, cpus, pinned_compute_id.
+
+        Examples:
+        - "Rename node desktop-1 to desktop-2"
+        - "Move node R1 to coordinates x=500, y=300"
+        - "Set the RAM and CPU count for node R1"
+        """
+        client = get_cml_client_dep()
+        try:
+            payload = build_payload(
+                label=label,
+                x=x,
+                y=y,
+                image_definition=image_definition,
+                tags=tags,
+                configuration=configuration,
+                parameters=parameters,
+                ram=ram,
+                cpu_limit=cpu_limit,
+                data_volume=data_volume,
+                boot_disk_size=boot_disk_size,
+                hide_links=hide_links,
+                priority=priority,
+                pyats=pyats,
+                cpus=cpus,
+                pinned_compute_id=pinned_compute_id,
+            )
+            await client.patch(f"/labs/{lab_id}/nodes/{node_id}", data=payload)
+            return True
+        except httpx.HTTPStatusError as e:
+            raise ToolError(f"HTTP error {e.response.status_code}: {e.response.text}") from e
+        except Exception as e:
+            logger.exception("Error modifying CML node %s in lab %s", node_id, lab_id)
             raise ToolError(e) from e
 
     @mcp.tool(

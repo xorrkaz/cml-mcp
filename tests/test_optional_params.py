@@ -83,6 +83,33 @@ async def test_add_node_to_cml_lab_with_only_required_args(main_mcp_client: Clie
     assert _result_uuid(result)
 
 
+async def test_modify_cml_node_omits_unspecified_fields(main_mcp_client: Client[FastMCPTransport], monkeypatch):
+    """PATCH should retain explicit false/empty values while omitting absent properties."""
+    from cml_mcp.tools import nodes
+
+    class PatchRecorder:
+        endpoint = None
+        data = None
+
+        async def patch(self, endpoint: str, data: dict):
+            self.endpoint = endpoint
+            self.data = data
+
+    client = PatchRecorder()
+    monkeypatch.setattr(nodes, "get_cml_client_dep", lambda: client)
+    lab_id = _FAKE_UUID
+    node_id = UUID4Type("ece66cc3-60f6-4b9e-a8b3-2b387d6956cd")
+
+    result = await main_mcp_client.call_tool(
+        name="modify_cml_node",
+        arguments={"lab_id": lab_id, "node_id": node_id, "label": "desktop-2", "hide_links": False, "parameters": {}},
+    )
+
+    assert result.data is True
+    assert client.endpoint == f"/labs/{lab_id}/nodes/{node_id}"
+    assert client.data == {"label": "desktop-2", "hide_links": False, "parameters": {}}
+
+
 async def test_start_packet_capture_with_only_required_args(main_mcp_client: Client[FastMCPTransport], created_lab: UUID4Type):
     # maxtime is required by the tool's own "at least one of maxtime/maxpackets" check;
     # bpfilter/encap (optional, OneLineStr-based) are intentionally omitted here.

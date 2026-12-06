@@ -40,7 +40,7 @@ Each module exposes a `register_tools(mcp)` function called from `server.py`.
 | Module | Tools |
 |---|---|
 | `labs.py` | get_cml_labs, create_empty_lab, create_full_lab_topology, modify_cml_lab, set_cml_lab_permissions, start/stop/wipe/delete_cml_lab, get_cml_lab_by_title, download_lab_topology, clone_cml_lab |
-| `nodes.py` | get_nodes_for_cml_lab, add_node_to_cml_lab, configure_cml_node, start/stop/wipe/delete_cml_node |
+| `nodes.py` | get_nodes_for_cml_lab, add_node_to_cml_lab, modify_cml_node, configure_cml_node, start/stop/wipe/delete_cml_node |
 | `node_definitions.py` | get_cml_node_definitions, get_node_definition_detail |
 | `interfaces.py` | add_interface_to_node (returns a list — a single slot request may add multiple interfaces), get_interfaces_for_node |
 | `links.py` | connect_two_nodes, get_all_links_for_lab, apply_link_conditioning, start/stop_cml_link, connect/disconnect_cml_link |

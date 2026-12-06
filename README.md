@@ -86,7 +86,7 @@ The easiest way to get started is using `uvx` with Claude Desktop (or other MCP-
 
 ## Available MCP Tools
 
-The server provides 54 MCP tools organized into the following categories:
+The server provides 55 MCP tools organized into the following categories:
 
 ### Lab Management
 
@@ -108,6 +108,7 @@ The server provides 54 MCP tools organized into the following categories:
 - **get_cml_node_definitions** - List available node types
 - **get_node_definition_detail** - Get detailed info about a specific node type
 - **add_node_to_cml_lab** - Add a node to a lab
+- **modify_cml_node** - Update node properties
 - **get_nodes_for_cml_lab** - Get all nodes in a lab with operational data
 - **configure_cml_node** - Set node startup configuration
 - **start_cml_node** - Start a specific node

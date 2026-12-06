@@ -23,7 +23,7 @@ from cml_mcp.cml.simple_webserver.schemas.groups import GroupCreate
 from cml_mcp.cml.simple_webserver.schemas.interfaces import InterfaceCreate
 from cml_mcp.cml.simple_webserver.schemas.labs import LabAssociations, LabRequest
 from cml_mcp.cml.simple_webserver.schemas.links import LinkConditionConfiguration, LinkCreate
-from cml_mcp.cml.simple_webserver.schemas.nodes import NodeCreate
+from cml_mcp.cml.simple_webserver.schemas.nodes import NodeCreate, NodeUpdate
 from cml_mcp.cml.simple_webserver.schemas.pcap import PCAPStart
 from cml_mcp.cml.simple_webserver.schemas.users import UserCreate
 from cml_mcp.tools.model_helpers import field_from
@@ -34,6 +34,7 @@ FLAT_TOOL_SCHEMAS: dict[str, type[BaseModel]] = {
     "modify_cml_lab": LabRequest,
     "set_cml_lab_permissions": LabAssociations,
     "add_node_to_cml_lab": NodeCreate,
+    "modify_cml_node": NodeUpdate,
     "add_interface_to_node": InterfaceCreate,
     "connect_two_nodes": LinkCreate,
     "apply_link_conditioning": LinkConditionConfiguration,
@@ -51,6 +52,7 @@ OMIT_REQUIRED: dict[type[BaseModel], set[str]] = {
     LabRequest: set(),  # All required fields exposed
     LabAssociations: set(),  # Both fields (groups, users) are optional
     NodeCreate: set(),  # All required fields exposed
+    NodeUpdate: set(),  # All updatable fields exposed
     InterfaceCreate: set(),  # All required fields exposed
     LinkCreate: set(),  # All required fields exposed
     LinkConditionConfiguration: set(),  # All required fields exposed (note: all optional)
