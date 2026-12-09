@@ -14,6 +14,21 @@ def _allowed(*urls: str) -> list[AnyHttpUrl]:
     return [_url_adapter.validate_python(u) for u in urls]
 
 
+class TestValidateUrlPattern:
+    """CML_URL_PATTERN is matched with re.fullmatch against the canonical scheme://host:port origin."""
+
+    def test_rejects_suffix_extended_hostname(self):
+        with pytest.raises(McpError):
+            CustomHttpRequestMiddleware._validate_url("https://cml.example.com.attacker.tld", [], r"^https://cml\.example\.com")
+
+    def test_accepts_exact_origin(self):
+        CustomHttpRequestMiddleware._validate_url("https://cml.example.com", [], r"^https://cml\.example\.com:443$")
+
+    def test_rejects_userinfo_prefixed_host(self):
+        with pytest.raises(McpError):
+            CustomHttpRequestMiddleware._validate_url("https://cml.example.com@attacker.tld", [], r"^https://cml\.example\.com$")
+
+
 class TestValidateUrlUserinfo:
     """URLs containing @ userinfo must never let the userinfo host escape scrutiny."""
 
