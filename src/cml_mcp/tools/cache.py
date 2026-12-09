@@ -52,13 +52,45 @@ class CacheEntry:
 class ThreadSafeCache:
     """Thread-safe cache with TTL support."""
 
-    def __init__(self, ttl: int = 3600):
+    def __init__(self, ttl: int = 3600, sweep_interval: int | None = None):
         self._cache: dict[str, CacheEntry] = {}
         self._lock = Lock()
         self._ttl = ttl
+        self._sweep_interval = sweep_interval if sweep_interval is not None else min(ttl, 300)
+        self._sweep_task: asyncio.Task | None = None
+
+    def _ensure_sweeper_started(self) -> None:
+        """Start the background sweep lazily: get() only evicts a key when it is looked up again, so idle clients linger."""
+        if self._sweep_task is not None and not self._sweep_task.done():
+            return
+        try:
+            loop = asyncio.get_running_loop()
+        except RuntimeError:
+            return  # No running loop yet; the next get()/set() retries.
+        self._sweep_task = loop.create_task(self._sweep_loop())
+
+    async def _sweep_loop(self) -> None:
+        try:
+            while True:
+                await asyncio.sleep(self._sweep_interval)
+                await self._sweep_once()
+        except asyncio.CancelledError:
+            raise
+        except Exception:
+            logger.exception("Background cache sweep failed; sweeping will not resume")
+
+    async def _sweep_once(self) -> None:
+        """Evict and close every expired entry in one pass."""
+        async with self._lock:
+            expired = [self._cache.pop(key).value for key in [k for k, e in self._cache.items() if e.is_expired(self._ttl)]]
+        if expired:
+            logger.debug("Background sweep evicting %d expired cache entries", len(expired))
+            # return_exceptions=True: one close() failure must not stop the sweep.
+            await asyncio.gather(*(client.close() for client in expired), return_exceptions=True)
 
     async def get(self, key: str) -> CMLClient | None:
         """Retrieve value from cache if not expired."""
+        self._ensure_sweeper_started()
         expired_client = None
         async with self._lock:
             entry = self._cache.get(key)
@@ -80,6 +112,7 @@ class ThreadSafeCache:
         Keep the first cached client and close the redundant new one, rather than
         replacing and closing a client that another request may already be using.
         """
+        self._ensure_sweeper_started()
         async with self._lock:
             old_entry = self._cache.get(key)
             if old_entry and not old_entry.is_expired(self._ttl):
