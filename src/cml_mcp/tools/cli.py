@@ -40,8 +40,8 @@ from virl2_client.models.cl_pyats import ClPyats, PyatsNotInstalled
 from cml_mcp.cml.simple_webserver.schemas.common import UUID4Type
 from cml_mcp.cml.simple_webserver.schemas.nodes import NodeLabel
 from cml_mcp.cml_client import CMLClient
-from cml_mcp.tools.errors import sanitize_http_error
 from cml_mcp.tools.dependencies import _pyats_auth_pass, _pyats_password, _pyats_username, get_cml_client_dep
+from cml_mcp.tools.errors import sanitize_http_error
 from cml_mcp.types import ConsoleLogOutput
 
 logger = logging.getLogger("cml-mcp.tools.cli")

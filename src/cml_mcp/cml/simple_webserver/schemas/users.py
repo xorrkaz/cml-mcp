@@ -103,7 +103,7 @@ class UserBase(BaseModel):
             return OptInStatus.UNSET
         if isinstance(v, bool):
             return OptInStatus.ACCEPTED if v else OptInStatus.DECLINED
-        
+
         return v
     tour_version: OneLineStr = Field(
         default=None,

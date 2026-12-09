@@ -65,7 +65,15 @@ This guide covers how to set up a development environment, common workflows, and
     PYATS_AUTH_PASS=enable_password
     ```
 
-5. Verify your setup:
+5. (Recommended) Install git pre-commit hooks:
+
+    ```sh
+    uv run pre-commit install
+    ```
+
+    The hooks run `just check` (black, isort, flake8; requires `just`) plus basic file hygiene checks. If it fails on formatting, run `just format` and commit again.
+
+6. Verify your setup:
 
     ```sh
     just check    # lint
@@ -86,6 +94,7 @@ The project uses [`just`](https://github.com/casey/just) as its task runner. **A
 | `just test [args]` | Run the offline test suite (mocks). Pass pytest args, e.g. `just test "-x -k packet"` |
 | `just test-live [args]` | Run tests against a real CML server (`USE_MOCKS=false`) |
 | `just check` | `black --check`, `isort --check-only`, `flake8` over `src/` and `tests/` |
+| `just pre-commit` | Run all pre-commit hooks on every file (`pre-commit run --all-files`) |
 | `just format` | Auto-fix formatting drift (`black`, `isort`) |
 | `just build` | Build wheel + multi-arch Docker image |
 | `just clean` / `just fresh` | Remove caches/venv (prompts for confirmation) |
@@ -286,6 +295,18 @@ See [tests/README.md](tests/README.md) and [tests/QUICK_START.md](tests/QUICK_ST
 All three are configured in [pyproject.toml](pyproject.toml). Auto-generated schemas under `src/cml_mcp/cml/` are excluded.
 
 `just check` runs all three in `--check` mode. To auto-fix formatting, run `just format`.
+
+### Pre-commit hooks
+
+[`.pre-commit-config.yaml`](.pre-commit-config.yaml) runs `just check` plus trailing-whitespace, end-of-file-fixer and check-yaml. Install once per clone:
+
+```sh
+just dev-install
+uv run pre-commit install    # from the cml-mcp repo root
+```
+
+Hooks run at commit time; run them on everything with `just pre-commit`.
+
 
 ## Project Structure
 

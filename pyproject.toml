@@ -56,6 +56,7 @@ cml-mcp = { workspace = true }
 dev = [
     "pytest",
     "pytest-asyncio",
+    "pre-commit",
     "inline-snapshot[black]",
     "black",
     "isort",
