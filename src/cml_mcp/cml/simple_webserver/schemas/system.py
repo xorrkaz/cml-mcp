@@ -524,6 +524,10 @@ class ComputeHealth(BaseModel, extra="forbid"):
         ..., description="Images stored on controller are accessible on this compute"
     )
     valid: bool | None = Field(..., description="The compute host is in a valid state")
+    # Reported by CML 2.11 and later; absent on older controllers.
+    status: str | None = Field(default=None, description="Overall health status of the compute host")
+    missing_nodes_count: int | None = Field(default=None, description="Nodes expected on this compute but not found")
+    orphaned_nodes_count: int | None = Field(default=None, description="Nodes found on this compute that CML does not know")
     is_controller: bool = Field(..., description="This host is the controller")
     admission_state: ComputeState = Field(...)
     hostname: Hostname = Field(...)
@@ -543,6 +547,8 @@ class ControllerHealth(BaseModel, extra="forbid"):
 
 class SystemHealth(BaseModel, extra="forbid"):
     valid: bool | None = Field(..., description="Indicates if the system is healthy.")
+    # Reported by CML 2.11 and later; absent on older controllers.
+    status: str | None = Field(default=None, description="Overall health status of the system")
     computes: dict[UUID4Type, ComputeHealth] = Field(
         ..., description="Compute hosts health statistics."
     )
