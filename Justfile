@@ -20,6 +20,11 @@ check:
     uv run isort --check-only src/ tests/
     uv run flake8 src/ tests/
 
+# Run pre-commit hooks (default: all files; omit args on commit for staged-only)
+[group('qa')]
+pre-commit args='--all-files':
+    uv run pre-commit run {{args}}
+
 # Auto-fix formatting (black, isort)
 [group('qa')]
 format:
