@@ -31,7 +31,7 @@ import logging
 from typing import Annotated
 
 import httpx
-from fastmcp import Context, FastMCP
+from fastmcp import FastMCP
 from fastmcp.exceptions import ToolError
 
 from cml_mcp.cml.simple_webserver.schemas.common import Coordinate, DefinitionID, PinnedComputeID, TagArray, UUID4Type
@@ -46,7 +46,7 @@ from cml_mcp.cml.simple_webserver.schemas.nodes import (
     Ram,
 )
 from cml_mcp.cml_client import CMLClient
-from cml_mcp.tools.dependencies import elicit_confirmation, get_cml_client_dep
+from cml_mcp.tools.dependencies import get_cml_client_dep
 from cml_mcp.tools.errors import sanitize_http_error
 from cml_mcp.tools.model_helpers import build_payload, field_from
 
@@ -361,12 +361,11 @@ def register_tools(mcp: FastMCP) -> None:  # noqa: C901
     @mcp.tool(
         annotations={"title": "Wipe a CML Node", "readOnlyHint": False, "destructiveHint": True, "idempotentHint": True},
     )
-    async def wipe_cml_node(lab_id: UUID4Type, node_id: UUID4Type, ctx: Context) -> bool:
+    async def wipe_cml_node(lab_id: UUID4Type, node_id: UUID4Type, confirm: bool = False) -> bool:
         """
         Wipe a single node's disks by lab and node UUID. Erases all node data. Node must be stopped first.
 
-        CRITICAL: Destructive and irreversible. Always ask "Confirm wipe of [node]?" and wait for the
-        user's "yes" before invoking this tool.
+        CRITICAL: Destructive and irreversible. Call without confirm to preview, ask the user to confirm, then call again with confirm=true.
 
         Examples:
         - "Wipe node R1"
@@ -374,9 +373,9 @@ def register_tools(mcp: FastMCP) -> None:  # noqa: C901
         - "Erase the disk on node xyz"
         """
         client = get_cml_client_dep()
+        if not confirm:
+            raise ToolError(f"Irreversibly wipes node {node_id} in lab {lab_id}. Ask the user to confirm, then re-call with confirm=true.")
         try:
-            if not await elicit_confirmation(ctx, "Are you sure you want to wipe the node?"):
-                raise Exception("Wipe operation cancelled by user.")
             await wipe_node(lab_id, node_id, client)
             return True
         except httpx.HTTPStatusError as e:
@@ -388,12 +387,11 @@ def register_tools(mcp: FastMCP) -> None:  # noqa: C901
     @mcp.tool(
         annotations={"title": "Delete a node from a CML lab.", "readOnlyHint": False, "destructiveHint": True},
     )
-    async def delete_cml_node(lab_id: UUID4Type, node_id: UUID4Type, ctx: Context) -> bool:
+    async def delete_cml_node(lab_id: UUID4Type, node_id: UUID4Type, confirm: bool = False) -> bool:
         """
         Delete a node from a lab by lab and node UUID. Auto-stops and wipes the node first.
 
-        CRITICAL: Destructive and irreversible. Always ask "Confirm deletion of [node]?" and wait for the
-        user's "yes" before invoking this tool.
+        CRITICAL: Destructive and irreversible. Call without confirm to preview, ask the user to confirm, then call again with confirm=true.
 
         Examples:
         - "Delete node R1 from my lab"
@@ -401,9 +399,11 @@ def register_tools(mcp: FastMCP) -> None:  # noqa: C901
         - "Get rid of node xyz"
         """
         client = get_cml_client_dep()
+        if not confirm:
+            raise ToolError(
+                f"Irreversibly deletes node {node_id} from lab {lab_id}. Ask the user to confirm, then re-call with confirm=true."
+            )
         try:
-            if not await elicit_confirmation(ctx, "Are you sure you want to delete the node?"):
-                raise Exception("Delete operation cancelled by user.")
             await stop_node(lab_id, node_id, client)  # Ensure the node is stopped before deletion
             await wipe_node(lab_id, node_id, client)
             await client.delete(f"/labs/{lab_id}/nodes/{node_id}")

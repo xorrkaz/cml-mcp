@@ -32,7 +32,7 @@ from typing import Annotated
 
 import httpx
 import yaml
-from fastmcp import Context, FastMCP
+from fastmcp import FastMCP
 from fastmcp.exceptions import ToolError
 
 from cml_mcp.border_style import normalize_topology_border_styles, wire_topology_border_styles
@@ -40,7 +40,7 @@ from cml_mcp.cml.simple_webserver.schemas.common import UUID4_REG, UserName, UUI
 from cml_mcp.cml.simple_webserver.schemas.labs import Lab, LabAssociations, LabNotes, LabRequest, LabTitle
 from cml_mcp.cml.simple_webserver.schemas.topologies import Topology
 from cml_mcp.cml_client import CMLClient
-from cml_mcp.tools.dependencies import elicit_confirmation, get_cml_client_dep
+from cml_mcp.tools.dependencies import get_cml_client_dep
 from cml_mcp.tools.errors import sanitize_http_error
 from cml_mcp.tools.model_helpers import build_payload, field_from, lenient_construct, parse_json_arg
 from cml_mcp.types import SimplifiedLab
@@ -434,12 +434,11 @@ def register_tools(mcp: FastMCP) -> None:  # noqa: C901
             "idempotentHint": True,
         },
     )
-    async def wipe_cml_lab(lab_id: UUID4Type, ctx: Context) -> bool:
+    async def wipe_cml_lab(lab_id: UUID4Type, confirm: bool = False) -> bool:
         """
         Wipe a CML lab by UUID -- erases all node disk data and configurations. Lab is stopped first if needed.
 
-        CRITICAL: Destructive and irreversible. Always ask "Confirm wipe of [lab]?" and wait for the
-        user's "yes" before invoking this tool.
+        CRITICAL: Destructive and irreversible. Call without confirm to preview, ask the user to confirm, then call again with confirm=true.
 
         Examples:
         - "Wipe the OSPF lab"
@@ -447,9 +446,9 @@ def register_tools(mcp: FastMCP) -> None:  # noqa: C901
         - "Erase all node data in my CML lab"
         """
         client = get_cml_client_dep()
+        if not confirm:
+            raise ToolError(f"Irreversibly wipes lab {lab_id} (all node data). Ask the user to confirm, then re-call with confirm=true.")
         try:
-            if not await elicit_confirmation(ctx, "Are you sure you want to wipe the lab?"):
-                raise Exception("Wipe operation cancelled by user.")
             await wipe_lab(lab_id, client)
             return True
         except httpx.HTTPStatusError as e:
@@ -465,12 +464,11 @@ def register_tools(mcp: FastMCP) -> None:  # noqa: C901
             "destructiveHint": True,
         },
     )
-    async def delete_cml_lab(lab_id: UUID4Type, ctx: Context) -> bool:
+    async def delete_cml_lab(lab_id: UUID4Type, confirm: bool = False) -> bool:
         """
         Delete a CML lab by UUID. Auto-stops and wipes the lab first.
 
-        CRITICAL: Destructive and irreversible. Always ask "Confirm deletion of [lab]?" and wait for the
-        user's "yes" before invoking this tool.
+        CRITICAL: Destructive and irreversible. Call without confirm to preview, ask the user to confirm, then call again with confirm=true.
 
         Examples:
         - "Delete lab abc123"
@@ -478,9 +476,9 @@ def register_tools(mcp: FastMCP) -> None:  # noqa: C901
         - "Get rid of the test lab"
         """
         client = get_cml_client_dep()
+        if not confirm:
+            raise ToolError(f"Irreversibly deletes lab {lab_id}. Ask the user to confirm, then re-call with confirm=true.")
         try:
-            if not await elicit_confirmation(ctx, "Are you sure you want to delete the lab?"):
-                raise Exception("Delete operation cancelled by user.")
             await stop_lab(lab_id, client)  # Ensure the lab is stopped before deletion
             await wipe_lab(lab_id, client)  # Ensure the lab is wiped before deletion
             await client.delete(f"/labs/{lab_id}")

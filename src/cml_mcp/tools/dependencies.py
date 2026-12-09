@@ -31,10 +31,6 @@ from __future__ import annotations
 import contextvars
 import logging
 
-from fastmcp import Context
-from fastmcp.exceptions import McpError
-from mcp.types import INVALID_REQUEST, METHOD_NOT_FOUND
-
 from cml_mcp.cml_client import CMLClient
 from cml_mcp.settings import settings
 from cml_mcp.tools.cache import ThreadSafeCache
@@ -81,47 +77,6 @@ async def cleanup_global_client() -> None:
             logger.exception("Error closing global CML client")
     else:
         logger.debug("No global CML client to clean up (HTTP mode or client is None)")
-
-
-async def elicit_confirmation(ctx: Context, message: str, response_type: list[str] | None = None) -> bool:
-    """
-    Request confirmation via elicitation if the client supports it.
-
-    Checks client capabilities before calling ctx.elicit(). If the client does
-    not advertise elicitation support, returns True (proceed without confirmation).
-    Returns False if the user explicitly declined or cancelled.
-    """
-    # BUG: Elicitation is not working well with certain clients like Co-Pilot.  For now, rely on
-    # tool description instructions to ask for confirmation, and skip elicitation entirely.
-    # This is a temporary workaround until we can improve elicitation support.
-    #
-    # Okay!  So, the None response_type handling is buggy with some clients.  If we have a
-    # selectable "yes", "no" response, Co-Pilot works.  But now, we're duplicating confirmation.
-    # So, keep elicitation disabled for now.
-    return True
-    if response_type is None:
-        response_type = ["yes", "no"]
-    try:
-        session = ctx.session
-        client_params = session._client_params
-        if client_params is None or client_params.capabilities.elicitation is None:
-            logger.debug("Client does not support elicitation; proceeding without confirmation")
-            return True
-    except Exception:
-        # If capabilities cannot be determined, fall back to attempting the call.
-        pass
-
-    try:
-        result = await ctx.elicit(message, response_type=response_type)
-        return result.action == "accept"
-    except McpError as me:
-        if me.error.code in (METHOD_NOT_FOUND, INVALID_REQUEST):
-            logger.debug("Client rejected elicitation (%s); proceeding without confirmation", me.error.code)
-            return True
-        raise
-    except Exception as e:
-        logger.debug("elicit() failed (%s: %s); proceeding without confirmation", type(e).__name__, e)
-        return True
 
 
 def get_cml_client_dep() -> CMLClient:
