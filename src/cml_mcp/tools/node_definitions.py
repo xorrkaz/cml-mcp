@@ -36,6 +36,7 @@ from cml_mcp.cml.simple_webserver.schemas.common import DefinitionID
 from cml_mcp.cml.simple_webserver.schemas.node_definitions import NodeDefinition
 from cml_mcp.cml_client import CMLClient
 from cml_mcp.tools.dependencies import get_cml_client_dep
+from cml_mcp.tools.errors import sanitize_http_error
 from cml_mcp.types import SuperSimplifiedNodeDefinitionResponse
 
 logger = logging.getLogger("cml-mcp.tools.node_definitions")
@@ -84,7 +85,7 @@ def register_tools(mcp: FastMCP) -> None:
             # See DEVELOPMENT.md "Object-typed return values" for why this is a dict, not a model instance.
             return [SuperSimplifiedNodeDefinitionResponse(**nd).model_dump(exclude_unset=True) for nd in node_definitions]
         except httpx.HTTPStatusError as e:
-            raise ToolError(f"HTTP error {e.response.status_code}: {e.response.text}") from e
+            raise sanitize_http_error(e) from e
         except Exception as e:
             logger.exception("Error getting CML node definitions")
             raise ToolError(e) from e
@@ -109,7 +110,7 @@ def register_tools(mcp: FastMCP) -> None:
         try:
             return await get_node_def_details(definition_id, client)
         except httpx.HTTPStatusError as e:
-            raise ToolError(f"HTTP error {e.response.status_code}: {e.response.text}") from e
+            raise sanitize_http_error(e) from e
         except Exception as e:
             logger.exception("Error getting node definition detail for %s", definition_id)
             raise ToolError(e) from e

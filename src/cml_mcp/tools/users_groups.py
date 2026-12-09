@@ -38,6 +38,7 @@ from cml_mcp.cml.simple_webserver.schemas.common import GroupName, UserFullName,
 from cml_mcp.cml.simple_webserver.schemas.groups import GroupCreate, GroupResponse
 from cml_mcp.cml.simple_webserver.schemas.users import UserCreate, UserResponse
 from cml_mcp.tools.dependencies import get_cml_client_dep
+from cml_mcp.tools.errors import sanitize_http_error
 from cml_mcp.tools.model_helpers import build_payload, field_from
 
 logger = logging.getLogger("cml-mcp.tools.users_groups")
@@ -69,7 +70,7 @@ def register_tools(mcp: FastMCP) -> None:  # noqa: C901
             # See DEVELOPMENT.md "Object-typed return values" for why this is a dict, not a model instance.
             return [UserResponse(**user).model_dump(exclude_unset=True) for user in users]
         except httpx.HTTPStatusError as e:
-            raise ToolError(f"HTTP error {e.response.status_code}: {e.response.text}") from e
+            raise sanitize_http_error(e) from e
         except Exception as e:
             logger.exception("Error getting CML user information")
             raise ToolError(e) from e
@@ -108,7 +109,7 @@ def register_tools(mcp: FastMCP) -> None:  # noqa: C901
         Examples:
         - "Create a user named alice with password ChangeMe123"
         - "Add a new admin account 'bob'"
-        - "Provision a CML user for carol"
+        - "Provision a CML user for carol with a temporary password she must change"
         """
         client = get_cml_client_dep()
         try:
@@ -132,7 +133,7 @@ def register_tools(mcp: FastMCP) -> None:  # noqa: C901
             resp = await client.post("/users", data=payload)
             return UUID4Type(resp["id"])
         except httpx.HTTPStatusError as e:
-            raise ToolError(f"HTTP error {e.response.status_code}: {e.response.text}") from e
+            raise sanitize_http_error(e) from e
         except Exception as e:
             logger.exception("Error creating CML user")
             raise ToolError(e) from e
@@ -178,7 +179,7 @@ def register_tools(mcp: FastMCP) -> None:  # noqa: C901
             await client.delete(f"/users/{user_id}")
             return True
         except httpx.HTTPStatusError as e:
-            raise ToolError(f"HTTP error {e.response.status_code}: {e.response.text}") from e
+            raise sanitize_http_error(e) from e
         except Exception as e:
             logger.exception("Error deleting CML user")
             raise ToolError(e) from e
@@ -205,7 +206,7 @@ def register_tools(mcp: FastMCP) -> None:  # noqa: C901
             # See DEVELOPMENT.md "Object-typed return values" for why this is a dict, not a model instance.
             return [GroupResponse(**group).model_dump(exclude_unset=True) for group in groups]
         except httpx.HTTPStatusError as e:
-            raise ToolError(f"HTTP error {e.response.status_code}: {e.response.text}") from e
+            raise sanitize_http_error(e) from e
         except Exception as e:
             logger.exception("Error getting CML group information")
             raise ToolError(e) from e
@@ -251,7 +252,7 @@ def register_tools(mcp: FastMCP) -> None:  # noqa: C901
             resp = await client.post("/groups", data=payload)
             return UUID4Type(resp["id"])
         except httpx.HTTPStatusError as e:
-            raise ToolError(f"HTTP error {e.response.status_code}: {e.response.text}") from e
+            raise sanitize_http_error(e) from e
         except Exception as e:
             logger.exception("Error creating CML group")
             raise ToolError(e) from e
@@ -297,7 +298,7 @@ def register_tools(mcp: FastMCP) -> None:  # noqa: C901
             await client.delete(f"/groups/{group_id}")
             return True
         except httpx.HTTPStatusError as e:
-            raise ToolError(f"HTTP error {e.response.status_code}: {e.response.text}") from e
+            raise sanitize_http_error(e) from e
         except Exception as e:
             logger.exception("Error deleting CML group")
             raise ToolError(e) from e

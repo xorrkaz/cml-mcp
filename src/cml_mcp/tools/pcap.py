@@ -38,6 +38,7 @@ from cml_mcp.cml.simple_webserver.schemas.common import UUID4Type
 from cml_mcp.cml.simple_webserver.schemas.pcap import PCAPItem, PCAPStart, PCAPStatusResponse
 from cml_mcp.cml_client import CMLClient
 from cml_mcp.tools.dependencies import get_cml_client_dep
+from cml_mcp.tools.errors import sanitize_http_error
 from cml_mcp.tools.model_helpers import build_payload, field_from
 
 logger = logging.getLogger("cml-mcp.tools.pcap")
@@ -98,7 +99,7 @@ def register_tools(mcp: FastMCP) -> None:
             await client.put(f"/labs/{lab_id}/links/{link_id}/capture/start", data=payload)
             return True
         except httpx.HTTPStatusError as e:
-            raise ToolError(f"HTTP error {e.response.status_code}: {e.response.text}") from e
+            raise sanitize_http_error(e) from e
         except Exception as e:
             logger.exception("Error starting packet capture on link %s in lab %s", link_id, lab_id)
             raise ToolError(e) from e
@@ -120,7 +121,7 @@ def register_tools(mcp: FastMCP) -> None:
             await client.put(f"/labs/{lab_id}/links/{link_id}/capture/stop")
             return True
         except httpx.HTTPStatusError as e:
-            raise ToolError(f"HTTP error {e.response.status_code}: {e.response.text}") from e
+            raise sanitize_http_error(e) from e
         except Exception as e:
             logger.exception("Error stopping packet capture on link %s in lab %s", link_id, lab_id)
             raise ToolError(e) from e
@@ -144,7 +145,7 @@ def register_tools(mcp: FastMCP) -> None:
             # See DEVELOPMENT.md "Object-typed return values" for why this is a dict, not a model instance.
             return PCAPStatusResponse(**status).model_dump(exclude_unset=True)
         except httpx.HTTPStatusError as e:
-            raise ToolError(f"HTTP error {e.response.status_code}: {e.response.text}") from e
+            raise sanitize_http_error(e) from e
         except Exception as e:
             logger.exception("Error checking packet capture status on link %s in lab %s", link_id, lab_id)
             raise ToolError(e) from e
@@ -169,7 +170,7 @@ def register_tools(mcp: FastMCP) -> None:
             # See DEVELOPMENT.md "Object-typed return values" for why this is a dict, not a model instance.
             return [PCAPItem(**packet).model_dump(exclude_unset=True) for packet in packets]
         except httpx.HTTPStatusError as e:
-            raise ToolError(f"HTTP error {e.response.status_code}: {e.response.text}") from e
+            raise sanitize_http_error(e) from e
         except Exception as e:
             logger.exception("Error getting packet capture overview on link %s in lab %s", link_id, lab_id)
             raise ToolError(e) from e
@@ -198,7 +199,7 @@ def register_tools(mcp: FastMCP) -> None:
             encoded_pcap = base64.b64encode(pcap_data).decode("utf-8")
             return encoded_pcap
         except httpx.HTTPStatusError as e:
-            raise ToolError(f"HTTP error {e.response.status_code}: {e.response.text}") from e
+            raise sanitize_http_error(e) from e
         except Exception as e:
             logger.exception("Error getting packet capture data from link %s in lab %s", link_id, lab_id)
             raise ToolError(e) from e

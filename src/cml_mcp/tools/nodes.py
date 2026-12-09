@@ -47,6 +47,7 @@ from cml_mcp.cml.simple_webserver.schemas.nodes import (
 )
 from cml_mcp.cml_client import CMLClient
 from cml_mcp.tools.dependencies import elicit_confirmation, get_cml_client_dep
+from cml_mcp.tools.errors import sanitize_http_error
 from cml_mcp.tools.model_helpers import build_payload, field_from
 
 logger = logging.getLogger("cml-mcp.tools.nodes")
@@ -114,7 +115,7 @@ def register_tools(mcp: FastMCP) -> None:  # noqa: C901
                 rnodes.append(Node(**node).model_dump(exclude_unset=True))
             return rnodes
         except httpx.HTTPStatusError as e:
-            raise ToolError(f"HTTP error {e.response.status_code}: {e.response.text}") from e
+            raise sanitize_http_error(e) from e
         except Exception as e:
             logger.exception("Error getting nodes for CML lab %s", lab_id)
             raise ToolError(e) from e
@@ -190,7 +191,7 @@ def register_tools(mcp: FastMCP) -> None:  # noqa: C901
             )
             return UUID4Type(resp["id"])
         except httpx.HTTPStatusError as e:
-            raise ToolError(f"HTTP error {e.response.status_code}: {e.response.text}") from e
+            raise sanitize_http_error(e) from e
         except Exception as e:
             logger.exception("Error adding CML node to lab %s", lab_id)
             raise ToolError(e) from e
@@ -261,7 +262,7 @@ def register_tools(mcp: FastMCP) -> None:  # noqa: C901
             await client.patch(f"/labs/{lab_id}/nodes/{node_id}", data=payload)
             return True
         except httpx.HTTPStatusError as e:
-            raise ToolError(f"HTTP error {e.response.status_code}: {e.response.text}") from e
+            raise sanitize_http_error(e) from e
         except Exception as e:
             logger.exception("Error modifying CML node %s in lab %s", node_id, lab_id)
             raise ToolError(e) from e
@@ -292,7 +293,7 @@ def register_tools(mcp: FastMCP) -> None:  # noqa: C901
             await client.patch(f"/labs/{lab_id}/nodes/{node_id}", data=payload)
             return True
         except httpx.HTTPStatusError as e:
-            raise ToolError(f"HTTP error {e.response.status_code}: {e.response.text}") from e
+            raise sanitize_http_error(e) from e
         except Exception as e:
             logger.exception("Error configuring CML node %s in lab %s", node_id, lab_id)
             raise ToolError(e) from e
@@ -314,7 +315,7 @@ def register_tools(mcp: FastMCP) -> None:  # noqa: C901
             await stop_node(lab_id, node_id, client)
             return True
         except httpx.HTTPStatusError as e:
-            raise ToolError(f"HTTP error {e.response.status_code}: {e.response.text}") from e
+            raise sanitize_http_error(e) from e
         except Exception as e:
             logger.exception("Error stopping CML node %s in lab %s", node_id, lab_id)
             raise ToolError(e) from e
@@ -352,7 +353,7 @@ def register_tools(mcp: FastMCP) -> None:  # noqa: C901
                     await asyncio.sleep(3)
             return True
         except httpx.HTTPStatusError as e:
-            raise ToolError(f"HTTP error {e.response.status_code}: {e.response.text}") from e
+            raise sanitize_http_error(e) from e
         except Exception as e:
             logger.exception("Error starting CML node %s in lab %s", node_id, lab_id)
             raise ToolError(e) from e
@@ -379,7 +380,7 @@ def register_tools(mcp: FastMCP) -> None:  # noqa: C901
             await wipe_node(lab_id, node_id, client)
             return True
         except httpx.HTTPStatusError as e:
-            raise ToolError(f"HTTP error {e.response.status_code}: {e.response.text}") from e
+            raise sanitize_http_error(e) from e
         except Exception as e:
             logger.exception("Error wiping CML node %s in lab %s", node_id, lab_id)
             raise ToolError(e) from e
@@ -408,7 +409,7 @@ def register_tools(mcp: FastMCP) -> None:  # noqa: C901
             await client.delete(f"/labs/{lab_id}/nodes/{node_id}")
             return True
         except httpx.HTTPStatusError as e:
-            raise ToolError(f"HTTP error {e.response.status_code}: {e.response.text}") from e
+            raise sanitize_http_error(e) from e
         except Exception as e:
             logger.exception("Error deleting CML node %s in lab %s", node_id, lab_id)
             raise ToolError(e) from e

@@ -41,6 +41,7 @@ from cml_mcp.cml.simple_webserver.schemas.labs import Lab, LabAssociations, LabN
 from cml_mcp.cml.simple_webserver.schemas.topologies import Topology
 from cml_mcp.cml_client import CMLClient
 from cml_mcp.tools.dependencies import elicit_confirmation, get_cml_client_dep
+from cml_mcp.tools.errors import sanitize_http_error
 from cml_mcp.tools.model_helpers import build_payload, field_from, lenient_construct, parse_json_arg
 from cml_mcp.types import SimplifiedLab
 
@@ -169,7 +170,7 @@ def register_tools(mcp: FastMCP) -> None:  # noqa: C901
                     ulabs.append(SimplifiedLab(**lab_details).model_dump(exclude_unset=True))
             return ulabs
         except httpx.HTTPStatusError as e:
-            raise ToolError(f"HTTP error {e.response.status_code}: {e.response.text}") from e
+            raise sanitize_http_error(e) from e
         except Exception as e:
             logger.exception("Error getting CML labs")
             raise ToolError(e) from e
@@ -212,7 +213,7 @@ def register_tools(mcp: FastMCP) -> None:  # noqa: C901
             resp = await client.post("/labs", data=payload)
             return UUID4Type(resp["id"])
         except httpx.HTTPStatusError as e:
-            raise ToolError(f"HTTP error {e.response.status_code}: {e.response.text}") from e
+            raise sanitize_http_error(e) from e
         except Exception as e:
             logger.exception("Error creating empty lab topology")
             raise ToolError(e) from e
@@ -256,7 +257,7 @@ def register_tools(mcp: FastMCP) -> None:  # noqa: C901
             await client.patch(f"/labs/{lab_id}", data=payload)
             return True
         except httpx.HTTPStatusError as e:
-            raise ToolError(f"HTTP error {e.response.status_code}: {e.response.text}") from e
+            raise sanitize_http_error(e) from e
         except Exception as e:
             logger.exception("Error modifying lab %s", lab_id)
             raise ToolError(e) from e
@@ -300,7 +301,7 @@ def register_tools(mcp: FastMCP) -> None:  # noqa: C901
         except ToolError:
             raise
         except httpx.HTTPStatusError as e:
-            raise ToolError(f"HTTP error {e.response.status_code}: {e.response.text}") from e
+            raise sanitize_http_error(e) from e
         except Exception as e:
             logger.exception("Error setting lab permissions for lab %s", lab_id)
             raise ToolError(e) from e
@@ -345,7 +346,7 @@ def register_tools(mcp: FastMCP) -> None:  # noqa: C901
                 topology = lenient_construct(Topology, parse_json_arg(topology))
             return await create_full_topology_from_obj(topology, client)
         except httpx.HTTPStatusError as e:
-            raise ToolError(f"HTTP error {e.response.status_code}: {e.response.text}") from e
+            raise sanitize_http_error(e) from e
         except Exception as e:
             logger.exception("Error creating lab topology")
             raise ToolError(e) from e
@@ -378,7 +379,7 @@ def register_tools(mcp: FastMCP) -> None:  # noqa: C901
                     await asyncio.sleep(3)
             return True
         except httpx.HTTPStatusError as e:
-            raise ToolError(f"HTTP error {e.response.status_code}: {e.response.text}") from e
+            raise sanitize_http_error(e) from e
         except Exception as e:
             logger.exception("Error starting CML lab %s", lab_id)
             raise ToolError(e) from e
@@ -420,7 +421,7 @@ def register_tools(mcp: FastMCP) -> None:  # noqa: C901
             await stop_lab(lab_id, client)
             return True
         except httpx.HTTPStatusError as e:
-            raise ToolError(f"HTTP error {e.response.status_code}: {e.response.text}") from e
+            raise sanitize_http_error(e) from e
         except Exception as e:
             logger.exception("Error stopping CML lab %s", lab_id)
             raise ToolError(e) from e
@@ -452,7 +453,7 @@ def register_tools(mcp: FastMCP) -> None:  # noqa: C901
             await wipe_lab(lab_id, client)
             return True
         except httpx.HTTPStatusError as e:
-            raise ToolError(f"HTTP error {e.response.status_code}: {e.response.text}") from e
+            raise sanitize_http_error(e) from e
         except Exception as e:
             logger.exception("Error wiping CML lab %s", lab_id)
             raise ToolError(e) from e
@@ -485,7 +486,7 @@ def register_tools(mcp: FastMCP) -> None:  # noqa: C901
             await client.delete(f"/labs/{lab_id}")
             return True
         except httpx.HTTPStatusError as e:
-            raise ToolError(f"HTTP error {e.response.status_code}: {e.response.text}") from e
+            raise sanitize_http_error(e) from e
         except Exception as e:
             logger.exception("Error deleting CML lab %s", lab_id)
             raise ToolError(e) from e
@@ -512,7 +513,7 @@ def register_tools(mcp: FastMCP) -> None:  # noqa: C901
                     return Lab(**lab).model_dump(exclude_unset=True)
             raise ValueError(f"Lab with title '{title}' not found.")
         except httpx.HTTPStatusError as e:
-            raise ToolError(f"HTTP error {e.response.status_code}: {e.response.text}") from e
+            raise sanitize_http_error(e) from e
         except Exception as e:
             logger.exception("Error getting CML lab by title %s", title)
             raise ToolError(e) from e
@@ -534,7 +535,7 @@ def register_tools(mcp: FastMCP) -> None:  # noqa: C901
         try:
             return await download_lab_file(lab_id, client)
         except httpx.HTTPStatusError as e:
-            raise ToolError(f"HTTP error {e.response.status_code}: {e.response.text}") from e
+            raise sanitize_http_error(e) from e
         except Exception as e:
             logger.exception("Error downloading lab topology for lab %s", lab_id)
             raise ToolError(e) from e
@@ -564,7 +565,7 @@ def register_tools(mcp: FastMCP) -> None:  # noqa: C901
             topology = Topology(**yaml_data)
             return await create_full_topology_from_obj(topology, client)
         except httpx.HTTPStatusError as e:
-            raise ToolError(f"HTTP error {e.response.status_code}: {e.response.text}") from e
+            raise sanitize_http_error(e) from e
         except Exception as e:
             logger.exception("Error cloning CML lab %s", lab_id)
             raise ToolError(e) from e
