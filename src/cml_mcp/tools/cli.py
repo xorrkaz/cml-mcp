@@ -40,6 +40,7 @@ from virl2_client.models.cl_pyats import ClPyats, PyatsNotInstalled
 from cml_mcp.cml.simple_webserver.schemas.common import UUID4Type
 from cml_mcp.cml.simple_webserver.schemas.nodes import NodeLabel
 from cml_mcp.cml_client import CMLClient
+from cml_mcp.tools.errors import sanitize_http_error
 from cml_mcp.tools.dependencies import _pyats_auth_pass, _pyats_password, _pyats_username, get_cml_client_dep
 from cml_mcp.types import ConsoleLogOutput
 
@@ -153,7 +154,7 @@ def register_tools(mcp: FastMCP) -> None:
         except httpx.HTTPStatusError as e:
             if e.response.status_code == 400:
                 raise ToolError(f"Console index {console} does not exist for node {node_id}") from e
-            raise ToolError(f"HTTP error {e.response.status_code}: {e.response.text}") from e
+            raise sanitize_http_error(e) from e
         except Exception as e:
             logger.exception("Error getting console log for node %s in lab %s", node_id, lab_id)
             raise ToolError(e) from e

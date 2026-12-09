@@ -35,6 +35,7 @@ from fastmcp.exceptions import ToolError
 
 from cml_mcp.cml.simple_webserver.schemas.system import SystemHealth, SystemInformation, SystemStats
 from cml_mcp.tools.dependencies import get_cml_client_dep
+from cml_mcp.tools.errors import sanitize_http_error
 
 logger = logging.getLogger("cml-mcp.tools.system")
 
@@ -64,7 +65,7 @@ def register_tools(mcp: FastMCP) -> None:
             # See DEVELOPMENT.md "Object-typed return values" for why this is a dict, not a model instance.
             return SystemInformation(**info).model_dump(exclude_unset=True)
         except httpx.HTTPStatusError as e:
-            raise ToolError(f"HTTP error {e.response.status_code}: {e.response.text}") from e
+            raise sanitize_http_error(e) from e
         except Exception as e:
             logger.exception("Error getting CML information")
             raise ToolError(e) from e
@@ -90,7 +91,7 @@ def register_tools(mcp: FastMCP) -> None:
             # See DEVELOPMENT.md "Object-typed return values" for why this is a dict, not a model instance.
             return SystemHealth(**status).model_dump(exclude_unset=True)
         except httpx.HTTPStatusError as e:
-            raise ToolError(f"HTTP error {e.response.status_code}: {e.response.text}") from e
+            raise sanitize_http_error(e) from e
         except Exception as e:
             logger.exception("Error getting CML status")
             raise ToolError(e) from e
@@ -117,7 +118,7 @@ def register_tools(mcp: FastMCP) -> None:
             # See DEVELOPMENT.md "Object-typed return values" for why this is a dict, not a model instance.
             return SystemStats(**stats).model_dump(exclude_unset=True)
         except httpx.HTTPStatusError as e:
-            raise ToolError(f"HTTP error {e.response.status_code}: {e.response.text}") from e
+            raise sanitize_http_error(e) from e
         except Exception as e:
             logger.exception("Error getting CML statistics")
             raise ToolError(e) from e
@@ -145,7 +146,7 @@ def register_tools(mcp: FastMCP) -> None:
             # is notably affected whereas Claude Desktop is not.
             return dict(licensing_info)
         except httpx.HTTPStatusError as e:
-            raise ToolError(f"HTTP error {e.response.status_code}: {e.response.text}") from e
+            raise sanitize_http_error(e) from e
         except Exception as e:
             logger.exception("Error getting CML licensing details")
             raise ToolError(e) from e
