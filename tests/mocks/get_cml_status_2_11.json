@@ -1,0 +1,60 @@
+{
+  "valid": true,
+  "status": "ok",
+  "computes": {
+    "17e91b4e-865a-4627-a6bb-50e3dfa988ab": {
+      "kvm_vmx_enabled": true,
+      "enough_cpus": true,
+      "lld_connected": true,
+      "lld_synced": true,
+      "libvirt": true,
+      "fabric": true,
+      "device_mux": true,
+      "docker_shim": true,
+      "cpu_overload": false,
+      "memory_overload": false,
+      "disk_overload": false,
+      "refplat_images_available": true,
+      "valid": true,
+      "status": "ok",
+      "missing_nodes_count": 0,
+      "orphaned_nodes_count": 0,
+      "is_controller": true,
+      "admission_state": "READY",
+      "hostname": "cml-controller"
+    },
+    "6c2d4a53-0f0b-4d3c-9d0a-2f1e3c7b9a10": {
+      "kvm_vmx_enabled": true,
+      "enough_cpus": true,
+      "lld_connected": true,
+      "lld_synced": true,
+      "libvirt": true,
+      "fabric": true,
+      "device_mux": true,
+      "docker_shim": true,
+      "cpu_overload": false,
+      "memory_overload": false,
+      "disk_overload": false,
+      "refplat_images_available": true,
+      "valid": true,
+      "status": "ok",
+      "missing_nodes_count": 0,
+      "orphaned_nodes_count": 0,
+      "is_controller": false,
+      "admission_state": "READY",
+      "hostname": "cml-compute-1"
+    }
+  },
+  "is_licensed": true,
+  "is_enterprise": true,
+  "controller": {
+    "core_connected": true,
+    "airhandler": true,
+    "dispatcher": true,
+    "ipsnooper": true,
+    "pcapdemux": true,
+    "nodes_loaded": true,
+    "images_loaded": true,
+    "valid": true
+  }
+}
