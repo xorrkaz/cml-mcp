@@ -32,6 +32,17 @@ import virl2_client
 API_TIMEOUT = 10  # seconds
 MCP_CLIENT_IDENTIFIER = "CmlMCP"
 
+
+class ResponseTooLargeError(Exception):
+    """Raised by CMLClient.get_binary_capped when a download exceeds the byte cap."""
+
+    def __init__(self, size: int | None, max_bytes: int) -> None:
+        self.size = size
+        self.max_bytes = max_bytes
+        detail = f"{size} bytes" if size is not None else "an unknown number of bytes"
+        super().__init__(f"Response body is {detail}, exceeding the {max_bytes}-byte cap")
+
+
 # Set up logging for this module only
 logger = logging.getLogger("cml-mcp.cml_client")
 loglevel = logging.DEBUG if os.getenv("DEBUG", "false").lower() == "true" else logging.INFO
@@ -170,6 +181,33 @@ class CMLClient(object):
             return resp.json() if not is_binary else resp.content
         except httpx.RequestError as e:
             logger.exception("Error making GET request to %s", url)
+            raise e
+
+    async def get_binary_capped(self, endpoint: str, max_bytes: int, params: dict | None = None) -> bytes:
+        """Stream a binary GET, raising ResponseTooLargeError as soon as Content-Length or the bytes read exceed max_bytes."""
+        await self.check_authentication()
+        url = f"{self.api_base}{endpoint}"
+        try:
+            async with self.client.stream("GET", url, params=params) as resp:
+                resp.raise_for_status()
+                declared = resp.headers.get("content-length")
+                if declared is not None:
+                    try:
+                        if int(declared) > max_bytes:
+                            raise ResponseTooLargeError(int(declared), max_bytes)
+                    except ValueError:
+                        # Malformed Content-Length: rely on the running total below.
+                        pass
+                chunks: list[bytes] = []
+                total = 0
+                async for chunk in resp.aiter_bytes():
+                    total += len(chunk)
+                    if total > max_bytes:
+                        raise ResponseTooLargeError(total, max_bytes)
+                    chunks.append(chunk)
+                return b"".join(chunks)
+        except httpx.RequestError as e:
+            logger.exception("Error streaming GET request to %s", url)
             raise e
 
     async def post(self, endpoint: str, data: dict | None = None, params: dict | None = None) -> Any | None:

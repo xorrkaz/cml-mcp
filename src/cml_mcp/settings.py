@@ -90,6 +90,9 @@ class Settings(BaseSettings):
         default=3600,
         description="Idle time in seconds before a cached CML client session expires (only applicable in HTTP transport mode).",
     )
+    cml_pcap_max_size_bytes: int = Field(
+        default=67108864, description="Maximum PCAP size in bytes that get_packet_capture_data will return (64 MiB)"
+    )
 
 
 settings = Settings()

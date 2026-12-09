@@ -36,7 +36,8 @@ from fastmcp.exceptions import ToolError
 
 from cml_mcp.cml.simple_webserver.schemas.common import UUID4Type
 from cml_mcp.cml.simple_webserver.schemas.pcap import PCAPItem, PCAPStart, PCAPStatusResponse
-from cml_mcp.cml_client import CMLClient
+from cml_mcp.cml_client import CMLClient, ResponseTooLargeError
+from cml_mcp.settings import settings
 from cml_mcp.tools.dependencies import get_cml_client_dep
 from cml_mcp.tools.errors import sanitize_http_error
 from cml_mcp.tools.model_helpers import build_payload, field_from
@@ -182,7 +183,7 @@ def register_tools(mcp: FastMCP) -> None:
         """
         Download the complete PCAP file for a link by lab and link UUID. Returns base64-encoded
         binary PCAP data -- decode and save as a .pcap file for Wireshark, tcpdump, or other
-        analysis tools.
+        analysis tools. Captures larger than CML_PCAP_MAX_SIZE_BYTES (default 64 MiB) are rejected.
 
         Examples:
         - "Download the pcap from link xyz"
@@ -193,13 +194,20 @@ def register_tools(mcp: FastMCP) -> None:
         try:
             # Get the capture key for the link
             key = await get_capture_key(lab_id, link_id, client)
-            # Download the PCAP data using the capture key
-            pcap_data = await client.get(f"/pcap/{key}", is_binary=True)
+            # Streamed with a size cap so a huge capture is never fully buffered in memory.
+            try:
+                pcap_data = await client.get_binary_capped(f"/pcap/{key}", settings.cml_pcap_max_size_bytes)
+            except ResponseTooLargeError as e:
+                raise ToolError(
+                    f"Capture exceeds the {e.max_bytes}-byte limit (CML_PCAP_MAX_SIZE_BYTES); reduce maxpackets/maxtime or add a bpfilter"
+                )
             # Encode the binary PCAP data to a base64 string
             encoded_pcap = base64.b64encode(pcap_data).decode("utf-8")
             return encoded_pcap
         except httpx.HTTPStatusError as e:
             raise sanitize_http_error(e) from e
+        except ToolError:
+            raise
         except Exception as e:
             logger.exception("Error getting packet capture data from link %s in lab %s", link_id, lab_id)
             raise ToolError(e) from e
