@@ -123,6 +123,56 @@ def _run_cli_command_sync(
                 logger.exception("Error cleaning up pyATS connections for node %s in lab %s", label, lab_id)
 
 
+async def _send_cli_command_native(
+    client: CMLClient, lab_id: UUID4Type, label: str, commands: str, config_command: bool, console: int
+) -> str:
+    """
+    Send CLI via POST /labs/{lab_id}/nodes/{node_id}/cli (CML 2.11+).
+
+    Needs only a bearer token, so it works with API-token (CML_JWT) auth where there is no
+    password for PyATS to log in with. The whole *commands* string is one Unicon session so
+    config-mode blocks keep context. Blank lines are dropped.
+    """
+    command = "\n".join(line for line in commands.splitlines() if line.strip())
+    if not command:
+        raise ToolError("No CLI command was provided")
+    nodes = await client.get(f"/labs/{lab_id}/nodes", params={"data": True, "operational": False})
+    node_id = next((n["id"] for n in nodes if n["label"] == label), None)
+    if node_id is None:
+        raise ToolError(f"No node with label '{label}' was found in lab {lab_id}")
+    try:
+        return await client.post(
+            f"/labs/{lab_id}/nodes/{node_id}/cli",
+            data={"config_command": config_command, "command": command, "serial_port": console, "timeout": 300},
+            timeout=310,  # Slightly above the server-side max CLI timeout (300s).
+        )
+    except httpx.HTTPStatusError as e:
+        if e.response.status_code == 404:  # The node was just resolved, so the route itself is missing (CML < 2.11).
+            raise ToolError(
+                "This CML server has no /cli API (added in CML 2.11), and PyATS needs a username and password. "
+                "Authenticate with CML_USERNAME/CML_PASSWORD (or an X-Authorization Basic header) to use CLI commands on this server."
+            ) from e
+        raise
+
+
+async def _run_cli(ctx: Context, lab_id: UUID4Type, label: str, commands: str, config_command: bool, console: int) -> str:
+    """Shared body of send_cli_command / send_cli_config_command."""
+    client = get_cml_client_dep()
+    try:
+        # A password is needed for PyATS to log in to the console server; token-only auth uses the /cli API.
+        if client.password and client.vclient is not None:
+            # asyncio.to_thread keeps the blocking PyATS work off the event loop and avoids os.chdir() races.
+            return await asyncio.to_thread(_run_cli_command_sync, client, lab_id, label, commands, config_command, console, ctx)
+        return await _send_cli_command_native(client, lab_id, str(label), commands, config_command, console)
+    except httpx.HTTPStatusError as e:
+        raise sanitize_http_error(e) from e
+    except ToolError:
+        raise
+    except Exception as e:
+        logger.exception("Error sending CLI command to node %s in lab %s", label, lab_id)
+        raise ToolError(e) from e
+
+
 def register_tools(mcp: FastMCP) -> None:
     """Register all CLI and console tools with the FastMCP server."""
 
@@ -180,9 +230,9 @@ def register_tools(mcp: FastMCP) -> None:
         console: int = 0,
     ) -> str:
         """
-        Send exec/operational-mode CLI commands to a running node via PyATS/Unicon (e.g. "show
-        version", "ping", "traceroute"). Identify the node by lab UUID and node label (NOT node
-        UUID). Node must be in BOOTED state. Returns command output text.
+        Send exec/operational-mode CLI commands to a running node via PyATS/Unicon, or the
+        CML 2.11+ /cli API when using API-token auth (e.g. "show version", "ping", "traceroute").
+        Identify the node by lab UUID and node label (NOT node UUID). Node must be in BOOTED state. Returns command output text.
 
         - Separate multiple commands with newlines.
         - Does NOT enter configuration mode -- to change device configuration, use
@@ -199,22 +249,7 @@ def register_tools(mcp: FastMCP) -> None:
         - "Show the running config of the firewall"
         """
 
-        client = get_cml_client_dep()
-
-        # Verify vclient is available
-        if client.vclient is None:
-            raise ToolError(
-                "PyATS CLI commands require the virl2_client library. Ensure the CML client was initialized with valid credentials."
-            )
-
-        # Use asyncio.to_thread to prevent blocking the event loop with synchronous operations
-        # and to avoid os.chdir() race conditions between concurrent requests
-        try:
-            output = await asyncio.to_thread(_run_cli_command_sync, client, lab_id, label, commands, False, console, ctx)
-            return output
-        except Exception as e:
-            logger.exception("Error sending CLI command to node %s in lab %s", label, lab_id)
-            raise ToolError(e) from e
+        return await _run_cli(ctx, lab_id, label, commands, False, console)
 
     @mcp.tool(
         annotations={"title": "Send Configuration CLI Command to CML Node", "readOnlyHint": False, "destructiveHint": True},
@@ -243,19 +278,4 @@ def register_tools(mcp: FastMCP) -> None:
         - "Add a static route on R1 pointing to 0.0.0.0/0 via 10.0.0.1"
         - "Set the hostname of the firewall to EDGE-FW1"
         """
-        client = get_cml_client_dep()
-
-        # Verify vclient is available
-        if client.vclient is None:
-            raise ToolError(
-                "PyATS CLI commands require the virl2_client library. Ensure the CML client was initialized with valid credentials."
-            )
-
-        # Use asyncio.to_thread to prevent blocking the event loop with synchronous operations
-        # and to avoid os.chdir() race conditions between concurrent requests
-        try:
-            output = await asyncio.to_thread(_run_cli_command_sync, client, lab_id, label, commands, True, console, ctx)
-            return output
-        except Exception as e:
-            logger.exception("Error sending CLI config command to node %s in lab %s", label, lab_id)
-            raise ToolError(e) from e
+        return await _run_cli(ctx, lab_id, label, commands, True, console)

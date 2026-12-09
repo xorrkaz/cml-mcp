@@ -61,7 +61,7 @@ The easiest way to get started is using `uvx` with Claude Desktop (or other MCP-
 **Important:** Replace the placeholder values with your actual CML server details:
 
 - `CML_URL`: Your CML server address (e.g., `https://cml.example.com` or `https://10.10.20.50`)
-- `CML_USERNAME` and `CML_PASSWORD`: Your CML login credentials
+- `CML_USERNAME` and `CML_PASSWORD`: Your CML login credentials. Alternatively, set `CML_JWT` to a CML API token (JWT) instead -- see [INSTALLATION.md](https://github.com/xorrkaz/cml-mcp/blob/main/INSTALLATION.md) for details. Configure exactly one of the two methods.
 - `CML_VERIFY_SSL`: TLS certificate verification now defaults to `"true"`. CML ships with a self-signed certificate out of the box, so **most users need to set this to `"false"`**. Leave it at `"true"` only if you have installed a CA-signed certificate on your CML server (or point `CA_BUNDLE` at a file containing your self-signed certificate).
 
 > [!TIP]
@@ -163,6 +163,10 @@ The server provides 55 MCP tools organized into the following categories:
 - **get_cml_status** - Get system health indicators
 - **get_cml_statistics** - Get resource usage and lab/node/link counts
 - **get_cml_licensing_details** - Get licensing information and limits
+
+### Authentication
+
+- **set_cml_jwt** - Replace the CML API token used for the current session with a new one, without restarting the MCP server (recovers from a token that expired mid-session or after a restart)
 
 ## Usage
 

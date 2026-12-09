@@ -724,6 +724,11 @@ For other exporters, sampling, or auto-instrumentation options, see FastMCP's [t
 
   > **HTTP mode:** `CML_USERNAME` and `CML_PASSWORD` are *optional* and act as fallback credentials when an incoming request omits the `X-Authorization` header (and only when `CML_MCP_ALLOW_UNAUTHENTICATED=true`). The fallback applies **only** to the statically configured `CML_URL`; a request that supplies its own `X-CML-Server-URL` is never given these credentials, so the configured identity cannot be exfiltrated to a client-chosen server. Leave them unset unless you intentionally want any unauthenticated client to assume those credentials.
 
+- `CML_JWT` - CML API token (JWT), used **instead of** `CML_USERNAME`/`CML_PASSWORD`. Mutually exclusive with them: in stdio mode the server refuses to start if both are set, or if neither is set. Obtain a token via CML's Settings > API Tokens (or the `POST /api/v0/access_tokens` API), then set `CML_JWT` to the raw token value. Recommended for long-running agent sessions since it survives MCP server restarts without requiring a password. If the token expires or is revoked, tool calls fail with a clear error instructing you to obtain a new token; you can then either call the `set_cml_jwt` MCP tool to update the running session in place (no restart required), or set a new `CML_JWT` and restart the server. CML API tokens require CML 2.11 or newer. The CLI tools (`send_cli_command`, `send_cli_config_command`) use the CML `/cli` API when authenticating with a token only, which also needs CML 2.11+; with username/password they use PyATS and work on older releases.
+
+  > **HTTP mode:** `CML_JWT` is *optional* and, like `CML_USERNAME`/`CML_PASSWORD`, only used as fallback-identity credentials when `CML_MCP_ALLOW_UNAUTHENTICATED=true`. Per-request token auth is provided via `X-Authorization: Bearer <token>` instead (see [HTTP Transport Mode](#http-transport-mode) above).
+
+
 ### Optional
 
 - `CML_VERIFY_SSL` - Verify SSL certificates (default: `true`). CML ships with a self-signed certificate, so most users must set this to `false` (or install a CA-signed certificate / point `CA_BUNDLE` at the self-signed cert).
