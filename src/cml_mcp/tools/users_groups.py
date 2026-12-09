@@ -30,9 +30,8 @@ import logging
 from typing import Annotated
 
 import httpx
-from fastmcp import Context, FastMCP
-from fastmcp.exceptions import McpError, ToolError
-from mcp.types import INVALID_REQUEST, METHOD_NOT_FOUND
+from fastmcp import FastMCP
+from fastmcp.exceptions import ToolError
 
 from cml_mcp.cml.simple_webserver.schemas.common import GroupName, UserFullName, UserName, UUID4Type
 from cml_mcp.cml.simple_webserver.schemas.groups import GroupCreate, GroupResponse
@@ -145,12 +144,11 @@ def register_tools(mcp: FastMCP) -> None:  # noqa: C901
             "destructiveHint": True,
         },
     )
-    async def delete_cml_user(user_id: UUID4Type, ctx: Context) -> bool:
+    async def delete_cml_user(user_id: UUID4Type, confirm: bool = False) -> bool:
         """
         Delete a CML user by UUID. Requires admin privileges.
 
-        CRITICAL: Destructive and irreversible. Always ask "Confirm deletion of [user]?" and
-        wait for the user's "yes" before invoking this tool.
+        CRITICAL: Destructive and irreversible. Call without confirm to preview, ask the user to confirm, then call again with confirm=true.
 
         Examples:
         - "Delete user alice"
@@ -158,24 +156,11 @@ def register_tools(mcp: FastMCP) -> None:  # noqa: C901
         - "Get rid of user xyz"
         """
         client = get_cml_client_dep()
+        if not confirm:
+            raise ToolError(f"Irreversibly deletes user {user_id}. Ask the user to confirm, then re-call with confirm=true.")
         try:
             if not await client.is_admin():
                 raise ValueError("Only admin users can delete users.")
-            elicit_supported = True
-            try:
-                result = await ctx.elicit("Are you sure you want to delete this user?", response_type=None)
-            except McpError as me:
-                if me.error.code == METHOD_NOT_FOUND or me.error.code == INVALID_REQUEST:
-                    elicit_supported = False
-                else:
-                    raise me
-            except Exception as e:
-                # Handle stream closure errors (common in stateless HTTP when client disconnects)
-                # Treat as if elicit is not supported and proceed without confirmation
-                logger.debug("elicit() failed (possibly client disconnect): %s: %s", type(e).__name__, e)
-                elicit_supported = False
-            if elicit_supported and result.action != "accept":
-                raise Exception("Delete operation cancelled by user.")
             await client.delete(f"/users/{user_id}")
             return True
         except httpx.HTTPStatusError as e:
@@ -264,12 +249,11 @@ def register_tools(mcp: FastMCP) -> None:  # noqa: C901
             "destructiveHint": True,
         },
     )
-    async def delete_cml_group(group_id: UUID4Type, ctx: Context) -> bool:
+    async def delete_cml_group(group_id: UUID4Type, confirm: bool = False) -> bool:
         """
         Delete a CML group by UUID. Requires admin privileges.
 
-        CRITICAL: Destructive and irreversible. Always ask "Confirm deletion of [group]?" and
-        wait for the user's "yes" before invoking this tool.
+        CRITICAL: Destructive and irreversible. Call without confirm to preview, ask the user to confirm, then call again with confirm=true.
 
         Examples:
         - "Delete the 'students' group"
@@ -277,24 +261,11 @@ def register_tools(mcp: FastMCP) -> None:  # noqa: C901
         - "Get rid of the QA team group"
         """
         client = get_cml_client_dep()
+        if not confirm:
+            raise ToolError(f"Irreversibly deletes group {group_id}. Ask the user to confirm, then re-call with confirm=true.")
         try:
             if not await client.is_admin():
                 raise ValueError("Only admin users can delete groups.")
-            elicit_supported = True
-            try:
-                result = await ctx.elicit("Are you sure you want to delete this group?", response_type=None)
-            except McpError as me:
-                if me.error.code == METHOD_NOT_FOUND or me.error.code == INVALID_REQUEST:
-                    elicit_supported = False
-                else:
-                    raise me
-            except Exception as e:
-                # Handle stream closure errors (common in stateless HTTP when client disconnects)
-                # Treat as if elicit is not supported and proceed without confirmation
-                logger.debug("elicit() failed (possibly client disconnect): %s: %s", type(e).__name__, e)
-                elicit_supported = False
-            if elicit_supported and result.action != "accept":
-                raise Exception("Delete operation cancelled by user.")
             await client.delete(f"/groups/{group_id}")
             return True
         except httpx.HTTPStatusError as e:

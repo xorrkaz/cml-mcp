@@ -30,7 +30,7 @@ import logging
 from typing import Annotated, Literal
 
 import httpx
-from fastmcp import Context, FastMCP
+from fastmcp import FastMCP
 from fastmcp.exceptions import ToolError
 from pydantic import BaseModel
 
@@ -51,7 +51,7 @@ from cml_mcp.cml.simple_webserver.schemas.annotations import (
     TextAnnotationResponse,
 )
 from cml_mcp.cml.simple_webserver.schemas.common import AnnotationColor, UUID4Type
-from cml_mcp.tools.dependencies import elicit_confirmation, get_cml_client_dep
+from cml_mcp.tools.dependencies import get_cml_client_dep
 from cml_mcp.tools.errors import sanitize_http_error
 from cml_mcp.tools.model_helpers import build_payload, field_from
 
@@ -404,13 +404,12 @@ def register_tools(mcp: FastMCP) -> None:
     async def delete_annotation_from_lab(
         lab_id: UUID4Type,
         annotation_id: UUID4Type,
-        ctx: Context,
+        confirm: bool = False,
     ) -> bool:
         """
         Delete a single annotation by lab and annotation UUID.
 
-        CRITICAL: Destructive. Always ask "Confirm deletion of [annotation]?" and wait for the
-        user's "yes" before invoking this tool.
+        CRITICAL: Destructive. Call without confirm to preview, ask the user to confirm, then call again with confirm=true.
 
         Examples:
         - "Delete the 'Core Network' label"
@@ -418,9 +417,11 @@ def register_tools(mcp: FastMCP) -> None:
         - "Get rid of the red rectangle"
         """
         client = get_cml_client_dep()
+        if not confirm:
+            raise ToolError(
+                f"Deletes annotation {annotation_id} from lab {lab_id}. Ask the user to confirm, then re-call with confirm=true."
+            )
         try:
-            if not await elicit_confirmation(ctx, "Are you sure you want to delete the annotation?"):
-                raise Exception("Delete operation cancelled by user.")
             await client.delete(f"/labs/{lab_id}/annotations/{annotation_id}")
             return True
         except httpx.HTTPStatusError as e:

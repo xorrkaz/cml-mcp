@@ -156,7 +156,7 @@ This is the most common contribution. The full conventions live in [AGENTS.md](A
     > **Why dicts and not Pydantic models for the request payload?** The auto-generated CML schemas are strict and frequently reject `None` even for fields that nominally default to `None`. Building a dict and letting the CML server validate avoids brittle re-typing in our tool layer. The exception is `create_full_lab_topology`, which accepts `Topology | dict | str` because the structure is genuinely deeply nested.
 
 4. **Annotate destructive/read-only behavior** in the `@mcp.tool(annotations={...})` block. Use `readOnlyHint`, `destructiveHint`, `idempotentHint`, `title`.
-5. **Destructive tools** (`wipe_*`, `delete_*`) must call `await elicit_confirmation(ctx, "...")` and include a `CRITICAL:` line in the docstring. **Note:** elicitation is currently disabled in [tools/dependencies.py](src/cml_mcp/tools/dependencies.py) (the helper short-circuits to `True`) because some MCP clients duplicate or mishandle `ctx.elicit()`. Until it's re-enabled, the `CRITICAL:` docstring line is the only thing pushing the LLM to confirm — so write it clearly. Keep the `await elicit_confirmation(...)` call in place so re-enabling is a one-line change.
+5. **Destructive tools** (`wipe_*`, `delete_*`) must accept an explicit `confirm: bool = False` parameter and include a `CRITICAL:` line in the docstring. See [Two-stage confirm for destructive tools](#two-stage-confirm-for-destructive-tools) below for the pattern. The `confirm` parameter plus the `CRITICAL:` docstring line are what push the LLM to confirm — so write the docstring clearly.
 6. **Admin-only tools** must gate with `if not await client.is_admin(): raise ValueError(...)`.
 7. **Register the tool** — if you added a new module, add a `register_tools(mcp)` call in `src/cml_mcp/server.py`. Tools inside an existing module are picked up automatically.
 8. **Add a mock fixture** if the tool calls a new CML REST endpoint — see [Recording Mock Responses](#recording-mock-responses).
@@ -190,6 +190,10 @@ This intentional annotation/runtime mismatch (dict at runtime, model in the type
 - `exclude_defaults=True` — only when defaults are clearly noise (rare; risk: hides a server value that happens to equal the default).
 
 Add a brief one-line comment at the return site pointing back here (`# See DEVELOPMENT.md "Object-typed return values" ...`) so future contributors don't "clean up" the apparent redundancy.
+
+### Two-stage confirm for destructive tools
+
+Every `wipe_*`/`delete_*` tool takes `confirm: bool = False` and raises a `ToolError` describing the effect until it is re-called with `confirm=true`. This works with every MCP client (elicitation did not), and complements the `CRITICAL:` docstring line.
 
 ## Recording Mock Responses
 
