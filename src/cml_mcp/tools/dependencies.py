@@ -61,6 +61,19 @@ else:
 # Context variable to store request-scoped client for HTTP transport
 _request_client: contextvars.ContextVar[CMLClient | None] = contextvars.ContextVar("request_client", default=None)
 
+# Per-request audit-log context: correlation id and redacted user identifier
+_request_id: contextvars.ContextVar[str] = contextvars.ContextVar("request_id", default="-")
+_request_user_hash: contextvars.ContextVar[str] = contextvars.ContextVar("request_user_hash", default="-")
+
+
+class RequestIdLogFilter(logging.Filter):
+    """Inject the current request's correlation id into every record as %(request_id)s."""
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        record.request_id = _request_id.get()
+        return True
+
+
 # Context variables for PyATS credentials (per-request isolation)
 _pyats_username: contextvars.ContextVar[str | None] = contextvars.ContextVar("pyats_username", default=None)
 _pyats_password: contextvars.ContextVar[str | None] = contextvars.ContextVar("pyats_password", default=None)
