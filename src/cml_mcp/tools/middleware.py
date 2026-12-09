@@ -50,6 +50,8 @@ _url_adapter = TypeAdapter(AnyHttpUrl)
 
 # ACL data
 acl_data: dict[str, Any] = {}
+# True when a configured ACL file exists but could not be loaded; every tool is then denied (fail closed).
+acl_load_failed: bool = False
 
 
 def _validate_acl_data(raw_acl_data: dict | None) -> dict | None:
@@ -65,17 +67,17 @@ def _validate_acl_data(raw_acl_data: dict | None) -> dict | None:
     if not raw_acl_data:
         return None
 
-    # Validate default_enabled
+    # Malformed top-level fields invalidate the file (fail closed) rather than silently flipping to a default.
+    if "default_enabled" in raw_acl_data and not isinstance(raw_acl_data["default_enabled"], bool):
+        logger.warning("Invalid default_enabled value in ACLs (must be a boolean); treating ACL file as invalid")
+        return None
     default_enabled = raw_acl_data.get("default_enabled", True)
-    if not isinstance(default_enabled, bool):
-        logger.warning("Invalid default_enabled value in ACLs; defaulting to True")
-        default_enabled = True
 
     # Validate users structure
+    if "users" in raw_acl_data and not isinstance(raw_acl_data["users"], dict):
+        logger.warning("Invalid users structure in ACLs (must be a mapping); treating ACL file as invalid")
+        return None
     users = raw_acl_data.get("users", {})
-    if not isinstance(users, dict):
-        logger.warning("Invalid users structure in ACLs; using default_enabled with no user-specific rules")
-        users = {}
 
     # Validate each user's tool lists
     validated_users = {}
@@ -107,25 +109,27 @@ def _validate_acl_data(raw_acl_data: dict | None) -> dict | None:
 
 
 def load_acl_data() -> None:
-    """Load ACL configuration from file if configured."""
-    if settings.cml_mcp_transport == "http":
-        if settings.cml_mcp_acl_file:
-            aclf = Path(settings.cml_mcp_acl_file)
-            if aclf.is_file():
-                try:
-                    with aclf.open("r", encoding="utf-8") as f:
-                        raw_acl_data = yaml.safe_load(f)
-                        validated_data = _validate_acl_data(raw_acl_data)
-                        if validated_data:
-                            acl_data.update(validated_data)
-                except Exception:
-                    logger.exception("Failed to load ACL file %s", aclf)
-                    acl_data.clear()
-            else:
-                logger.warning(
-                    "ACL file %s does not exist or is not a file. Continuing without ACLs.",
-                    aclf,
-                )
+    """Load ACL configuration from file if configured. An unreadable, empty or invalid file denies all tools."""
+    global acl_load_failed
+    if settings.cml_mcp_transport != "http" or not settings.cml_mcp_acl_file:
+        return
+    aclf = Path(settings.cml_mcp_acl_file)
+    if not aclf.is_file():
+        logger.warning("ACL file %s does not exist or is not a file. Continuing without ACLs.", aclf)
+        return
+    try:
+        with aclf.open("r", encoding="utf-8") as f:
+            validated_data = _validate_acl_data(yaml.safe_load(f))
+    except Exception:
+        logger.critical("Failed to load ACL file %s; denying all tools", aclf, exc_info=True)
+        acl_load_failed = True
+        return
+    if not validated_data:
+        logger.critical("ACL file %s is empty or invalid; denying all tools", aclf)
+        acl_load_failed = True
+        return
+    acl_data.update(validated_data)
+    acl_load_failed = False
 
 
 class CustomHttpRequestMiddleware(Middleware):
@@ -164,6 +168,8 @@ class CustomHttpRequestMiddleware(Middleware):
         Check if a tool is enabled based on ACL configuration.
         ACL data is pre-validated at startup, so this method can trust the structure.
         """
+        if acl_load_failed:
+            return False
         if not acl_data:
             return True  # No ACLs defined, all tools enabled
 
@@ -347,10 +353,13 @@ class CustomHttpRequestMiddleware(Middleware):
         result = await call_next(context)
 
         # If no client available (unauthenticated discovery), return all tools
-        # so that skills registries can enumerate available capabilities.
+        # so that skills registries can enumerate available capabilities (unless the ACL file failed to load).
         try:
             client = get_cml_client_dep()
         except RuntimeError:
+            if acl_load_failed:
+                logger.warning("ACL file failed to load; denying anonymous tools/list (failing closed)")
+                return []
             logger.debug("No CML client available during tools/list; returning all tools without ACL filtering")
             return result
 

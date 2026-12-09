@@ -544,6 +544,8 @@ Access Control Lists let you control who can do what in your CML environment whe
 
 ### ACL Configuration
 
+If the configured ACL file exists but cannot be parsed, is empty or is invalid, all tools are denied (fail closed).
+
 To enable ACLs, set the `CML_MCP_ACL_FILE` environment variable to point to your ACL YAML file:
 
 ```sh

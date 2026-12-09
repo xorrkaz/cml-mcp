@@ -59,3 +59,149 @@ class TestValidateUrlAllowList:
         allowed = _allowed("https://cml.example.com")
         with pytest.raises(McpError):
             CustomHttpRequestMiddleware._validate_url("not-a-url", allowed, None)
+
+
+class _FakeClient:
+    def __init__(self, username: str) -> None:
+        self.username = username
+
+
+class TestAclFailClosed:
+    """A configured-but-invalid ACL file must deny every tool, not fall back to 'no ACLs'."""
+
+    def setup_method(self):
+        import cml_mcp.tools.middleware as mw
+
+        self._orig_acl_data = dict(mw.acl_data)
+        self._orig_failed = mw.acl_load_failed
+
+    def teardown_method(self):
+        import cml_mcp.tools.middleware as mw
+
+        mw.acl_data.clear()
+        mw.acl_data.update(self._orig_acl_data)
+        mw.acl_load_failed = self._orig_failed
+
+    async def test_load_failure_denies_all_tools(self):
+        import cml_mcp.tools.middleware as mw
+
+        mw.acl_data.clear()
+        mw.acl_load_failed = True
+        assert await CustomHttpRequestMiddleware.check_tool_enabled("get_cml_labs", _FakeClient("alice")) is False
+
+    async def test_no_acl_configured_allows_all_tools(self):
+        import cml_mcp.tools.middleware as mw
+
+        mw.acl_data.clear()
+        mw.acl_load_failed = False
+        assert await CustomHttpRequestMiddleware.check_tool_enabled("get_cml_labs", _FakeClient("alice")) is True
+
+
+class TestLoadAclDataFailClosed:
+    """load_acl_data() must fail closed on empty/invalid ACL files."""
+
+    def setup_method(self):
+        import cml_mcp.tools.middleware as mw
+
+        self._orig_acl_data = dict(mw.acl_data)
+        self._orig_failed = mw.acl_load_failed
+
+    def teardown_method(self):
+        import cml_mcp.tools.middleware as mw
+
+        mw.acl_data.clear()
+        mw.acl_data.update(self._orig_acl_data)
+        mw.acl_load_failed = self._orig_failed
+
+    def test_empty_file_fails_closed(self, tmp_path, monkeypatch):
+        import cml_mcp.tools.middleware as mw
+        from cml_mcp.settings import settings
+
+        aclf = tmp_path / "acl.yaml"
+        aclf.write_text("")
+        monkeypatch.setattr(settings, "cml_mcp_transport", "http")
+        monkeypatch.setattr(settings, "cml_mcp_acl_file", str(aclf))
+        mw.acl_data.clear()
+        mw.load_acl_data()
+        assert mw.acl_load_failed is True
+
+    def test_missing_file_continues_without_acls(self, tmp_path, monkeypatch):
+        import cml_mcp.tools.middleware as mw
+        from cml_mcp.settings import settings
+
+        monkeypatch.setattr(settings, "cml_mcp_transport", "http")
+        monkeypatch.setattr(settings, "cml_mcp_acl_file", str(tmp_path / "does-not-exist.yaml"))
+        mw.acl_data.clear()
+        mw.load_acl_data()
+        assert mw.acl_load_failed is False
+        assert not mw.acl_data
+
+    def test_valid_file_loads_successfully(self, tmp_path, monkeypatch):
+        import cml_mcp.tools.middleware as mw
+        from cml_mcp.settings import settings
+
+        aclf = tmp_path / "acl.yaml"
+        aclf.write_text("default_enabled: true\nusers: {}\n")
+        monkeypatch.setattr(settings, "cml_mcp_transport", "http")
+        monkeypatch.setattr(settings, "cml_mcp_acl_file", str(aclf))
+        mw.acl_data.clear()
+        mw.load_acl_data()
+        assert mw.acl_load_failed is False
+        assert mw.acl_data["default_enabled"] is True
+
+    def test_malformed_default_enabled_fails_closed_end_to_end(self, tmp_path, monkeypatch):
+        """A malformed top-level field must invalidate the whole file via load_acl_data(),
+        not just the lower-level _validate_acl_data() helper -- guards against a future
+        regression where load_acl_data() stops propagating _validate_acl_data()'s None."""
+        import cml_mcp.tools.middleware as mw
+        from cml_mcp.settings import settings
+
+        aclf = tmp_path / "acl.yaml"
+        aclf.write_text("default_enabled: not-a-bool\nusers: {}\n")
+        monkeypatch.setattr(settings, "cml_mcp_transport", "http")
+        monkeypatch.setattr(settings, "cml_mcp_acl_file", str(aclf))
+        mw.acl_data.clear()
+        mw.load_acl_data()
+        assert mw.acl_load_failed is True
+        assert mw.acl_data == {}
+
+    def test_malformed_users_fails_closed_end_to_end(self, tmp_path, monkeypatch):
+        import cml_mcp.tools.middleware as mw
+        from cml_mcp.settings import settings
+
+        aclf = tmp_path / "acl.yaml"
+        aclf.write_text("default_enabled: true\nusers: [not, a, mapping]\n")
+        monkeypatch.setattr(settings, "cml_mcp_transport", "http")
+        monkeypatch.setattr(settings, "cml_mcp_acl_file", str(aclf))
+        mw.acl_data.clear()
+        mw.load_acl_data()
+        assert mw.acl_load_failed is True
+        assert mw.acl_data == {}
+
+
+class TestValidateAclDataFailsClosed:
+    """Malformed top-level ACL fields must invalidate the whole file, not silently degrade to a permissive default."""
+
+    def test_non_bool_default_enabled_is_invalid(self):
+        from cml_mcp.tools.middleware import _validate_acl_data
+
+        assert _validate_acl_data({"default_enabled": "false", "users": {}}) is None
+
+    def test_non_dict_users_is_invalid(self):
+        from cml_mcp.tools.middleware import _validate_acl_data
+
+        assert _validate_acl_data({"default_enabled": True, "users": ["admin"]}) is None
+
+    def test_well_formed_data_is_accepted(self):
+        from cml_mcp.tools.middleware import _validate_acl_data
+
+        result = _validate_acl_data({"default_enabled": False, "users": {"admin": {}}})
+        assert result == {"default_enabled": False, "users": {"admin": {"enabled_tools": None, "disabled_tools": None}}}
+
+    def test_malformed_single_user_is_skipped_not_fatal(self):
+        from cml_mcp.tools.middleware import _validate_acl_data
+
+        result = _validate_acl_data({"default_enabled": True, "users": {"admin": {}, "bad": ["not", "a", "dict"]}})
+        assert result is not None
+        assert "admin" in result["users"]
+        assert "bad" not in result["users"]
