@@ -52,6 +52,18 @@ _url_adapter = TypeAdapter(AnyHttpUrl)
 acl_data: dict[str, Any] = {}
 
 
+def token_cache_key(jwt: str, cache_key_suffix: str) -> str:
+    """
+    Build the cml_client_cache key for a token-authenticated client.
+
+    Shared between on_request() (initial caching) and the set_cml_jwt tool
+    (re-keying after set_jwt() rotates a cached client's credentials in place),
+    so both sides always agree on the exact key format.
+    """
+    token_hash = hashlib.sha256(jwt.encode()).hexdigest()
+    return f"token:{token_hash}:{cache_key_suffix}"
+
+
 def _validate_acl_data(raw_acl_data: dict | None) -> dict | None:
     """
     Validate and normalize ACL configuration data.
@@ -250,24 +262,47 @@ class CustomHttpRequestMiddleware(Middleware):
             # to the statically configured CML_URL: a request that supplies its own
             # X-CML-Server-URL must authenticate, so the configured credentials can never be
             # forwarded to (and harvested by) a client-chosen server, even an allow-listed one.
-            if settings.cml_mcp_allow_unauthenticated and not client_provided_url and settings.cml_username and settings.cml_password:
+            if (
+                settings.cml_mcp_allow_unauthenticated
+                and not client_provided_url
+                and ((settings.cml_username and settings.cml_password) or settings.cml_jwt)
+            ):
                 logger.debug("Using default CML credentials from settings (unauthenticated mode enabled)")
-                username = settings.cml_username
-                password = settings.cml_password
+                if settings.cml_jwt:
+                    username = None
+                    password = None
+                    jwt = settings.cml_jwt
+                else:
+                    username = settings.cml_username
+                    password = settings.cml_password
+                    jwt = None
             else:
                 logger.warning("Request rejected: missing or invalid X-Authorization header")
                 raise McpError(code=-31002, message="Unauthorized: Missing or invalid X-Authorization header")
         else:
             parts = auth_header.split(None, 1)
-            if len(parts) != 2 or parts[0].lower() != "basic":
+            scheme = parts[0].lower() if parts else ""
+            if len(parts) != 2 or scheme not in ("basic", "bearer"):
                 logger.warning("Request rejected: malformed X-Authorization header")
-                raise McpError(code=-31001, message="Invalid X-Authorization header format. Expected 'Basic <credentials>'")
-            try:
-                decoded = base64.b64decode(parts[1]).decode("utf-8")
-                username, password = decoded.split(":", 1)
-            except Exception:
-                logger.warning("Request rejected: failed to decode X-Authorization credentials")
-                raise McpError(code=-31002, message="Failed to decode Basic authentication credentials")
+                raise McpError(
+                    code=-31001, message="Invalid X-Authorization header format. Expected 'Basic <credentials>' or 'Bearer <token>'"
+                )
+            if scheme == "bearer":
+                # API token (JWT) auth: use the token directly as the bearer, no login round trip.
+                jwt = parts[1].strip()
+                username = None
+                password = None
+                if not jwt:
+                    logger.warning("Request rejected: empty Bearer token in X-Authorization header")
+                    raise McpError(code=-31001, message="Invalid X-Authorization header: Bearer token must not be empty")
+            else:
+                try:
+                    decoded = base64.b64decode(parts[1]).decode("utf-8")
+                    username, password = decoded.split(":", 1)
+                except Exception:
+                    logger.warning("Request rejected: failed to decode X-Authorization credentials")
+                    raise McpError(code=-31002, message="Failed to decode Basic authentication credentials")
+                jwt = None
         pyats_header = headers.get("x-pyats-authorization")
         if pyats_header and " " in pyats_header:
             pyats_parts = pyats_header.split(None, 1)
@@ -297,19 +332,35 @@ class CustomHttpRequestMiddleware(Middleware):
                     raise McpError(code=-31002, message="Failed to decode Basic authentication credentials for PyATS Enable")
 
         # Look for the user's client in the cache.
-        # Hash the password so it never appears in log output or dict keys.
-        pwd_hash = hashlib.sha256(password.encode()).hexdigest()
-        client_cache_key = f"{username}:{pwd_hash}:{cml_url}:{verify_ssl}"
+        # Hash the secret (password or token) so it never appears in log output or dict keys.
+        cache_key_suffix = f"{cml_url}:{verify_ssl}"
+        if jwt:
+            client_cache_key = token_cache_key(jwt, cache_key_suffix)
+        else:
+            pwd_hash = hashlib.sha256(password.encode()).hexdigest()
+            client_cache_key = f"userpass:{username}:{pwd_hash}:{cache_key_suffix}"
         request_client = await cml_client_cache.get(client_cache_key)
         if not request_client:
             # Create a new client for this request.
-            request_client = CMLClient(cml_url, username, password, transport="http", verify_ssl=verify_ssl)
+            request_client = CMLClient(
+                cml_url,
+                username,
+                password,
+                jwt=jwt,
+                transport="http",
+                verify_ssl=verify_ssl,
+            )
             try:
                 await request_client.login()
             except Exception as e:
                 logger.warning("Authentication failed: %s", e)
                 raise McpError(code=-31002, message=f"Unauthorized: {str(e)}")
 
+            # Remember the key/suffix this client is cached under so set_cml_jwt can
+            # re-key it (rather than mutate it in place under its original key) after
+            # rotating its credentials -- see ThreadSafeCache.rekey().
+            request_client._cache_key = client_cache_key
+            request_client._cache_key_suffix = cache_key_suffix
             request_client = await cml_client_cache.set(client_cache_key, request_client)
 
         # Store the client in context variable for this request
