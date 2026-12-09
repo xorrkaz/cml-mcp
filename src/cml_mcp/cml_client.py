@@ -324,6 +324,8 @@ class CMLClient:
         url = f"{self.api_base}{endpoint}"
         try:
             async with self.client.stream("GET", url, params=params) as resp:
+                if resp.is_error:
+                    await resp.aread()  # Callers read e.response.text; a streamed body raises ResponseNotRead otherwise.
                 resp.raise_for_status()
                 declared = resp.headers.get("content-length")
                 if declared is not None:
