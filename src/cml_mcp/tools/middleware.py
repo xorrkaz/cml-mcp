@@ -30,12 +30,14 @@ import base64
 import hashlib
 import logging
 import re
+import time
+from collections import defaultdict, deque
 from pathlib import Path
 from typing import Any, Sequence
 
 import yaml
 from fastmcp.exceptions import McpError, ToolError
-from fastmcp.server.dependencies import get_http_headers
+from fastmcp.server.dependencies import get_http_headers, get_http_request
 from fastmcp.server.middleware import Middleware, MiddlewareContext
 from fastmcp.tools.base import Tool
 from pydantic import AnyHttpUrl, TypeAdapter, ValidationError
@@ -47,6 +49,52 @@ logger = logging.getLogger("cml-mcp.middleware")
 
 # Adapter used to parse client-provided CML URLs into their scheme/host/port parts.
 _url_adapter = TypeAdapter(AnyHttpUrl)
+
+# Auth attempts allowed per client IP (and separately per username) within the window.
+RATE_LIMIT_MAX_ATTEMPTS = 10
+RATE_LIMIT_WINDOW_SECONDS = 60
+
+
+class _SlidingWindowRateLimiter:
+    """In-memory sliding-window limiter keyed by string; per process, which fits the documented single worker."""
+
+    def __init__(self, max_attempts: int, window_seconds: int) -> None:
+        self.max_attempts = max_attempts
+        self.window_seconds = window_seconds
+        self._hits: dict[str, deque] = defaultdict(deque)
+        # Soft cap on tracked keys: past it, one sweep drops fully-expired buckets to bound memory.
+        self._sweep_threshold = 1024
+
+    def _sweep_expired(self, now: float) -> None:
+        for key in [k for k, hits in self._hits.items() if not hits or now - hits[-1] > self.window_seconds]:
+            del self._hits[key]
+
+    def allow(self, key: str) -> bool:
+        now = time.monotonic()
+        if len(self._hits) >= self._sweep_threshold:
+            self._sweep_expired(now)
+        hits = self._hits[key]
+        while hits and now - hits[0] > self.window_seconds:
+            hits.popleft()
+        if len(hits) >= self.max_attempts:
+            return False
+        hits.append(now)
+        return True
+
+
+_ip_rate_limiter = _SlidingWindowRateLimiter(RATE_LIMIT_MAX_ATTEMPTS, RATE_LIMIT_WINDOW_SECONDS)
+_user_rate_limiter = _SlidingWindowRateLimiter(RATE_LIMIT_MAX_ATTEMPTS, RATE_LIMIT_WINDOW_SECONDS)
+
+
+def _enforce_auth_rate_limit(client_ip: str, username: str | None = None) -> None:
+    """Charge a failed or new auth attempt to the per-IP (and per-username) limiter; raise McpError when exhausted."""
+    if not _ip_rate_limiter.allow(client_ip):
+        logger.warning("Request rejected: rate limit exceeded for client IP %s", client_ip)
+        raise McpError(code=-31006, message="Too many authentication attempts; try again later.")
+    if username is not None and not _user_rate_limiter.allow(username):
+        logger.warning("Request rejected: authentication rate limit exceeded for a user")
+        raise McpError(code=-31006, message="Too many authentication attempts; try again later.")
+
 
 # ACL data
 acl_data: dict[str, Any] = {}
@@ -217,6 +265,11 @@ class CustomHttpRequestMiddleware(Middleware):
             cml_client_cache,
         )
 
+        try:
+            client_ip = get_http_request().client.host  # type: ignore[union-attr]
+        except (RuntimeError, AttributeError):
+            client_ip = "unknown"
+
         # Reset PyATS contextvars for this request
         _pyats_username.set(None)
         _pyats_password.set(None)
@@ -283,12 +336,14 @@ class CustomHttpRequestMiddleware(Middleware):
                     password = settings.cml_password
                     jwt = None
             else:
+                _enforce_auth_rate_limit(client_ip)
                 logger.warning("Request rejected: missing or invalid X-Authorization header")
                 raise McpError(code=-31002, message="Unauthorized: Missing or invalid X-Authorization header")
         else:
             parts = auth_header.split(None, 1)
             scheme = parts[0].lower() if parts else ""
             if len(parts) != 2 or scheme not in ("basic", "bearer"):
+                _enforce_auth_rate_limit(client_ip)
                 logger.warning("Request rejected: malformed X-Authorization header")
                 raise McpError(
                     code=-31001, message="Invalid X-Authorization header format. Expected 'Basic <credentials>' or 'Bearer <token>'"
@@ -299,6 +354,7 @@ class CustomHttpRequestMiddleware(Middleware):
                 username = None
                 password = None
                 if not jwt:
+                    _enforce_auth_rate_limit(client_ip)
                     logger.warning("Request rejected: empty Bearer token in X-Authorization header")
                     raise McpError(code=-31001, message="Invalid X-Authorization header: Bearer token must not be empty")
             else:
@@ -306,6 +362,7 @@ class CustomHttpRequestMiddleware(Middleware):
                     decoded = base64.b64decode(parts[1]).decode("utf-8")
                     username, password = decoded.split(":", 1)
                 except Exception:
+                    _enforce_auth_rate_limit(client_ip)
                     logger.warning("Request rejected: failed to decode X-Authorization credentials")
                     raise McpError(code=-31002, message="Failed to decode Basic authentication credentials")
                 jwt = None
@@ -347,6 +404,8 @@ class CustomHttpRequestMiddleware(Middleware):
             client_cache_key = f"userpass:{username}:{pwd_hash}:{cache_key_suffix}"
         request_client = await cml_client_cache.get(client_cache_key)
         if not request_client:
+            # Only a cache miss (a real new login) is charged; cached sessions are not throttled.
+            _enforce_auth_rate_limit(client_ip, username=username)
             # Create a new client for this request.
             request_client = CMLClient(
                 cml_url,
