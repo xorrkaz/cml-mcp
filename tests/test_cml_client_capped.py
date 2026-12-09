@@ -63,3 +63,17 @@ async def test_rejects_via_running_total_when_no_content_length(real_cml_client_
         assert exc.value.size is not None and exc.value.size > 1000
     finally:
         await client.client.aclose()
+
+
+async def test_http_error_body_is_readable(real_cml_client_class):
+    # sanitize_http_error reads e.response.text; that must work on a streamed (not pre-read) error response.
+    async def body():
+        yield b"no such capture"
+
+    client = _client(real_cml_client_class, lambda request: httpx2.Response(404, content=body()))
+    try:
+        with pytest.raises(httpx2.HTTPStatusError) as exc:
+            await client.get_binary_capped("/pcap/key", max_bytes=1000)
+        assert exc.value.response.text == "no such capture"
+    finally:
+        await client.client.aclose()
