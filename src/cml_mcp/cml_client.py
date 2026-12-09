@@ -25,6 +25,7 @@
 import logging
 import os
 from typing import Any
+from urllib.parse import urlparse
 
 import httpx
 import virl2_client
@@ -41,6 +42,14 @@ class ResponseTooLargeError(Exception):
         self.max_bytes = max_bytes
         detail = f"{size} bytes" if size is not None else "an unknown number of bytes"
         super().__init__(f"Response body is {detail}, exceeding the {max_bytes}-byte cap")
+
+
+def _validate_host(host: str) -> str:
+    """Reject anything that is not an absolute http(s) URL with a hostname."""
+    parsed = urlparse(host)
+    if parsed.scheme not in ("http", "https") or not parsed.hostname:
+        raise ValueError(f"Invalid CML server URL '{host}': must be an absolute http(s) URL with a hostname")
+    return host
 
 
 # Set up logging for this module only
@@ -78,7 +87,7 @@ class CMLClient(object):
         self.admin = None
         self.needs_reauth = False
 
-        self.base_url = host.rstrip("/")
+        self.base_url = _validate_host(host.rstrip("/"))
         self.api_base = f"{self.base_url}/api/v0"
         self.vclient = virl2_client.ClientLibrary(
             host,
@@ -87,7 +96,7 @@ class CMLClient(object):
             ssl_verify=verify_ssl,
             client_type=MCP_CLIENT_IDENTIFIER,
         )
-        self.client = httpx.AsyncClient(verify=verify_ssl, timeout=API_TIMEOUT)
+        self.client = httpx.AsyncClient(verify=verify_ssl, timeout=API_TIMEOUT, follow_redirects=False)
         self.client.headers.update({"X-CML-CLIENT": MCP_CLIENT_IDENTIFIER})
 
     @property

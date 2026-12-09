@@ -155,7 +155,8 @@ class CustomHttpRequestMiddleware(Middleware):
         if url_pattern:
             # Match against a canonical origin (no userinfo, path, or query).
             canonical = f"{target.scheme}://{target.host}:{target.port}"
-            if not re.match(url_pattern, canonical):
+            # fullmatch, not match: a pattern without a trailing "$" must not accept suffix-extended hosts.
+            if not re.fullmatch(url_pattern, canonical):
                 raise McpError(code=-31004, message=f"CML server URL '{url}' does not match the required pattern")
 
     @staticmethod

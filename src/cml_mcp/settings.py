@@ -70,7 +70,10 @@ class Settings(BaseSettings):
     )
     cml_url_pattern: str | None = Field(
         default=None,
-        description="Regex pattern that the CML server URL must match when transport is HTTP (e.g., '^https://cml\\.example\\.com').",
+        description=(
+            "Regex the canonical 'scheme://host:port' origin must fully match when transport is HTTP"
+            " (e.g., '^https://cml\\.example\\.com:443$')."
+        ),
     )
     cml_mcp_acl_file: str | None = Field(
         default=None,

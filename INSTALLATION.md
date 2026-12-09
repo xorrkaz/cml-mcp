@@ -329,7 +329,7 @@ DEBUG=false  # Set to true to enable debug logging
 # For multiple CML hosts support, use one of:
 CML_ALLOWED_URLS=https://cml1.example.com,https://cml2.example.com  # Comma-separated list
 # OR
-CML_URL_PATTERN=^https://cml\.example\.com  # Regex pattern
+CML_URL_PATTERN=^https://cml\.example\.com:443$  # Regex, must fully match scheme://host:port
 # Optional: Enable access control lists for tool restrictions
 CML_MCP_ACL_FILE=/path/to/acl.yaml  # Path to ACL configuration file
 # Optional: Session cache idle TTL in seconds (default: 3600). Authenticated CML sessions
@@ -738,7 +738,7 @@ For other exporters, sampling, or auto-instrumentation options, see FastMCP's [t
 - `CML_MCP_BIND` - IP address to bind HTTP server (default: `0.0.0.0`)
 - `CML_MCP_PORT` - Port for HTTP server (default: `9000`)
 - `CML_ALLOWED_URLS` - Comma-separated list of allowed CML URLs in HTTP mode (matched on scheme/host/port only)
-- `CML_URL_PATTERN` - Regex pattern for allowed CML URLs, applied to a canonical `scheme://host:port` origin (alternative to `CML_ALLOWED_URLS`)
+- `CML_URL_PATTERN` - Regex pattern for allowed CML URLs, fully matched (`re.fullmatch`) against a canonical `scheme://host:port` origin, so anchor it and include the port (alternative to `CML_ALLOWED_URLS`)
 - `CML_MCP_ACL_FILE` - Path to YAML file for access control lists (tool restrictions per user)
 - `CML_PCAP_MAX_SIZE_BYTES` - Maximum packet-capture size `get_packet_capture_data` will return (default: `67108864`, 64 MiB)
 - `CML_SESSION_TTL` - Idle time-to-live (in seconds) for cached CML sessions in HTTP mode (default: `3600`). The timer resets on every request — sessions only expire after this many seconds of inactivity. Expired sessions are closed automatically. If a cached session's CML token expires mid-use, the server re-authenticates transparently. Lower this value to reclaim resources sooner after users become inactive, or to force re-authentication after credential rotation.
