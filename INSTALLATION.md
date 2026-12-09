@@ -740,6 +740,7 @@ For other exporters, sampling, or auto-instrumentation options, see FastMCP's [t
 - `CML_ALLOWED_URLS` - Comma-separated list of allowed CML URLs in HTTP mode (matched on scheme/host/port only)
 - `CML_URL_PATTERN` - Regex pattern for allowed CML URLs, applied to a canonical `scheme://host:port` origin (alternative to `CML_ALLOWED_URLS`)
 - `CML_MCP_ACL_FILE` - Path to YAML file for access control lists (tool restrictions per user)
+- `CML_PCAP_MAX_SIZE_BYTES` - Maximum packet-capture size `get_packet_capture_data` will return (default: `67108864`, 64 MiB)
 - `CML_SESSION_TTL` - Idle time-to-live (in seconds) for cached CML sessions in HTTP mode (default: `3600`). The timer resets on every request — sessions only expire after this many seconds of inactivity. Expired sessions are closed automatically. If a cached session's CML token expires mid-use, the server re-authenticates transparently. Lower this value to reclaim resources sooner after users become inactive, or to force re-authentication after credential rotation.
 
 ### Test Environment Variables

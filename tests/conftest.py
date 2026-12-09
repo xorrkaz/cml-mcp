@@ -296,6 +296,16 @@ if USE_MOCKS:
     cml_mcp.cml_client.CMLClient = lambda *args, **kwargs: MockCMLClient()
 
 
+@pytest.fixture
+def real_cml_client_class():
+    """The real CMLClient class (the module-level monkeypatch replaces it with a mock in mock mode)."""
+    if USE_MOCKS:
+        return _original_cml_client_class
+    from cml_mcp.cml_client import CMLClient
+
+    return CMLClient
+
+
 @pytest.fixture()
 async def live_cml_api_client():
     """Authenticated CML REST client for live-only API-level checks."""
