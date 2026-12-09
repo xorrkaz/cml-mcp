@@ -122,6 +122,12 @@ async def create_full_topology_from_obj(topology: Topology, client: CMLClient) -
     """
     payload = topology.model_dump(mode="json", exclude_unset=True, exclude_none=True)
     wire_topology_border_styles(payload)
+    # A client that serializes the whole model also sends these defaults, which CML 2.9 rejects.
+    for node in payload.get("nodes", []):
+        if not node.get("pyats"):
+            node.pop("pyats", None)
+    if not payload.get("lab", {}).get("node_staging", {}).get("enabled"):
+        payload.get("lab", {}).pop("node_staging", None)
     resp = await client.post("/import", data=payload)
     return UUID4Type(resp["id"])
 

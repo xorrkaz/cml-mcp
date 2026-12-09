@@ -682,7 +682,10 @@ async def test_cml_api_rejects_canonical_border_style_direct(live_cml_api_client
         url,
         json=_line_annotation_payload("dashed"),
     )
-    assert resp.status_code == 400, resp.text
+    version = (await live_cml_api_client.get("/system_information"))["version"]
+    major_minor = tuple(int(x) for x in version.split("+")[0].split(".")[:2])
+    # CML 2.11 accepts the canonical names itself; older releases only know the legacy wire values.
+    assert resp.status_code == (200 if major_minor >= (2, 11) else 400), resp.text
 
 
 @pytest.mark.live_only

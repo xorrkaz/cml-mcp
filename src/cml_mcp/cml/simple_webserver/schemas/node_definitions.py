@@ -226,6 +226,11 @@ class Boot(BaseModel, extra="forbid"):
         default=None,
         description="Whether the strings in `completed` should be treated as regular expressions or not.",
     )
+    # Reported by CML 2.11 and later; absent on older controllers.
+    restarted: list[str] | None = Field(
+        default=None,
+        description="Strings which indicate that the node has restarted after it booted.",
+    )
 
 
 class UsageEstimations(BaseModel, extra="forbid"):
