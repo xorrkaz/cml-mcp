@@ -38,7 +38,6 @@ from fastmcp.exceptions import McpError, ToolError
 from fastmcp.server.dependencies import get_http_headers
 from fastmcp.server.middleware import Middleware, MiddlewareContext
 from fastmcp.tools.base import Tool
-from mcp.types import ErrorData
 from pydantic import AnyHttpUrl, TypeAdapter, ValidationError
 
 from cml_mcp.cml_client import CMLClient
@@ -136,11 +135,9 @@ class CustomHttpRequestMiddleware(Middleware):
     def _validate_url(url: AnyHttpUrl | str, allowed_urls: list[AnyHttpUrl], url_pattern: str | None) -> None:
         if not allowed_urls and not url_pattern:
             raise McpError(
-                ErrorData(
-                    message="At least one of CML_ALLOWED_URLS or CML_URL_PATTERN must be set when using HTTP transport to accept"
-                    " client-provided CML server URLs",
-                    code=-31003,
-                )
+                code=-31003,
+                message="At least one of CML_ALLOWED_URLS or CML_URL_PATTERN must be set when using HTTP transport to accept"
+                " client-provided CML server URLs",
             )
 
         # Parse with Pydantic's AnyHttpUrl so matching uses the scheme/host/port only.
@@ -151,30 +148,15 @@ class CustomHttpRequestMiddleware(Middleware):
         try:
             target = url if isinstance(url, AnyHttpUrl) else _url_adapter.validate_python(str(url))
         except ValidationError:
-            raise McpError(
-                ErrorData(
-                    message=f"CML server URL '{url}' is malformed",
-                    code=-31004,
-                )
-            )
+            raise McpError(code=-31004, message=f"CML server URL '{url}' is malformed")
         if allowed_urls:
             if not any((target.scheme, target.host, target.port) == (a.scheme, a.host, a.port) for a in allowed_urls):
-                raise McpError(
-                    ErrorData(
-                        message=f"CML server URL '{url}' is not in the list of allowed URLs",
-                        code=-31003,
-                    )
-                )
+                raise McpError(code=-31003, message=f"CML server URL '{url}' is not in the list of allowed URLs")
         if url_pattern:
             # Match against a canonical origin (no userinfo, path, or query).
             canonical = f"{target.scheme}://{target.host}:{target.port}"
             if not re.match(url_pattern, canonical):
-                raise McpError(
-                    ErrorData(
-                        message=f"CML server URL '{url}' does not match the required pattern",
-                        code=-31004,
-                    )
-                )
+                raise McpError(code=-31004, message=f"CML server URL '{url}' does not match the required pattern")
 
     @staticmethod
     async def check_tool_enabled(tool_name: str, client: CMLClient) -> bool:
@@ -246,12 +228,7 @@ class CustomHttpRequestMiddleware(Middleware):
                 client_provided_url = False
             else:
                 logger.warning("Request rejected: missing X-CML-Server-URL header and no default CML_URL configured")
-                raise McpError(
-                    ErrorData(
-                        message="Missing X-CML-Server-URL header and no default CML_URL configured",
-                        code=-31002,
-                    )
-                )
+                raise McpError(code=-31002, message="Missing X-CML-Server-URL header and no default CML_URL configured")
         else:
             # Validate the server URL is allowed.
             CustomHttpRequestMiddleware._validate_url(cml_url, settings.cml_allowed_urls, settings.cml_url_pattern)
@@ -278,44 +255,24 @@ class CustomHttpRequestMiddleware(Middleware):
                 password = settings.cml_password
             else:
                 logger.warning("Request rejected: missing or invalid X-Authorization header")
-                raise McpError(
-                    ErrorData(
-                        message="Unauthorized: Missing or invalid X-Authorization header",
-                        code=-31002,
-                    )
-                )
+                raise McpError(code=-31002, message="Unauthorized: Missing or invalid X-Authorization header")
         else:
             parts = auth_header.split(None, 1)
             if len(parts) != 2 or parts[0].lower() != "basic":
                 logger.warning("Request rejected: malformed X-Authorization header")
-                raise McpError(
-                    ErrorData(
-                        message="Invalid X-Authorization header format. Expected 'Basic <credentials>'",
-                        code=-31001,
-                    )
-                )
+                raise McpError(code=-31001, message="Invalid X-Authorization header format. Expected 'Basic <credentials>'")
             try:
                 decoded = base64.b64decode(parts[1]).decode("utf-8")
                 username, password = decoded.split(":", 1)
             except Exception:
                 logger.warning("Request rejected: failed to decode X-Authorization credentials")
-                raise McpError(
-                    ErrorData(
-                        message="Failed to decode Basic authentication credentials",
-                        code=-31002,
-                    )
-                )
+                raise McpError(code=-31002, message="Failed to decode Basic authentication credentials")
         pyats_header = headers.get("x-pyats-authorization")
         if pyats_header and " " in pyats_header:
             pyats_parts = pyats_header.split(None, 1)
             if len(pyats_parts) != 2 or pyats_parts[0].lower() != "basic":
                 logger.warning("Request rejected: malformed X-PyATS-Authorization header")
-                raise McpError(
-                    ErrorData(
-                        message="Invalid X-PyATS-Authorization header format. Expected 'Basic <credentials>'",
-                        code=-31001,
-                    )
-                )
+                raise McpError(code=-31001, message="Invalid X-PyATS-Authorization header format. Expected 'Basic <credentials>'")
             try:
                 pyats_decoded = base64.b64decode(pyats_parts[1]).decode("utf-8")
                 pyats_username, pyats_password = pyats_decoded.split(":", 1)
@@ -323,35 +280,20 @@ class CustomHttpRequestMiddleware(Middleware):
                 _pyats_password.set(pyats_password)
             except Exception:
                 logger.warning("Request rejected: failed to decode X-PyATS-Authorization credentials")
-                raise McpError(
-                    ErrorData(
-                        message="Failed to decode Basic authentication credentials for PyATS",
-                        code=-31002,
-                    )
-                )
+                raise McpError(code=-31002, message="Failed to decode Basic authentication credentials for PyATS")
             pyats_enable_header = headers.get("x-pyats-enable")
             if pyats_enable_header and " " in pyats_enable_header:
                 pyats_enable_parts = pyats_enable_header.split(None, 1)
                 if len(pyats_enable_parts) != 2 or pyats_enable_parts[0].lower() != "basic":
                     logger.warning("Request rejected: malformed X-PyATS-Enable header")
-                    raise McpError(
-                        ErrorData(
-                            message="Invalid X-PyATS-Enable header format. Expected 'Basic <credentials>'",
-                            code=-31001,
-                        )
-                    )
+                    raise McpError(code=-31001, message="Invalid X-PyATS-Enable header format. Expected 'Basic <credentials>'")
                 try:
                     pyats_enable_decoded = base64.b64decode(pyats_enable_parts[1]).decode("utf-8")
                     pyats_enable_password = pyats_enable_decoded
                     _pyats_auth_pass.set(pyats_enable_password)
                 except Exception:
                     logger.warning("Request rejected: failed to decode X-PyATS-Enable credentials")
-                    raise McpError(
-                        ErrorData(
-                            message="Failed to decode Basic authentication credentials for PyATS Enable",
-                            code=-31002,
-                        )
-                    )
+                    raise McpError(code=-31002, message="Failed to decode Basic authentication credentials for PyATS Enable")
 
         # Look for the user's client in the cache.
         # Hash the password so it never appears in log output or dict keys.
@@ -365,7 +307,7 @@ class CustomHttpRequestMiddleware(Middleware):
                 await request_client.login()
             except Exception as e:
                 logger.warning("Authentication failed: %s", e)
-                raise McpError(ErrorData(message=f"Unauthorized: {str(e)}", code=-31002))
+                raise McpError(code=-31002, message=f"Unauthorized: {str(e)}")
 
             request_client = await cml_client_cache.set(client_cache_key, request_client)
 
