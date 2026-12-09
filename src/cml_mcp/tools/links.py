@@ -29,7 +29,7 @@ Link management tools for CML MCP server.
 import logging
 from typing import Annotated
 
-import httpx
+import httpx2
 from fastmcp import FastMCP
 from fastmcp.exceptions import ToolError
 
@@ -77,7 +77,7 @@ def register_tools(mcp: FastMCP) -> None:
             payload = build_payload(src_int=str(src_int), dst_int=str(dst_int))
             resp = await client.post(f"/labs/{lab_id}/links", data=payload)
             return UUID4Type(resp["id"])
-        except httpx.HTTPStatusError as e:
+        except httpx2.HTTPStatusError as e:
             raise sanitize_http_error(e) from e
         except Exception as e:
             logger.exception("Error creating link between %s and %s", src_int, dst_int)
@@ -104,7 +104,7 @@ def register_tools(mcp: FastMCP) -> None:
             resp = await client.get(f"/labs/{lab_id}/links", params={"data": True})
             # See DEVELOPMENT.md "Object-typed return values" for why this is a dict, not a model instance.
             return [LinkResponse(**link).model_dump(exclude_unset=True) for link in resp]
-        except httpx.HTTPStatusError as e:
+        except httpx2.HTTPStatusError as e:
             raise sanitize_http_error(e) from e
         except Exception as e:
             logger.exception("Error getting links for lab %s", lab_id)
@@ -170,7 +170,7 @@ def register_tools(mcp: FastMCP) -> None:
             )
             await client.patch(f"/labs/{lab_id}/links/{link_id}/condition", data=payload)
             return True
-        except httpx.HTTPStatusError as e:
+        except httpx2.HTTPStatusError as e:
             raise sanitize_http_error(e) from e
         except Exception as e:
             logger.exception("Error conditioning link %s in lab %s", link_id, lab_id)
@@ -197,7 +197,7 @@ def register_tools(mcp: FastMCP) -> None:
         try:
             await client.put(f"/labs/{lab_id}/links/{link_id}/state/start")
             return True
-        except httpx.HTTPStatusError as e:
+        except httpx2.HTTPStatusError as e:
             raise sanitize_http_error(e) from e
         except Exception as e:
             logger.exception("Error starting CML link %s in lab %s", link_id, lab_id)
@@ -224,7 +224,7 @@ def register_tools(mcp: FastMCP) -> None:
         try:
             await client.put(f"/labs/{lab_id}/links/{link_id}/state/stop")
             return True
-        except httpx.HTTPStatusError as e:
+        except httpx2.HTTPStatusError as e:
             raise sanitize_http_error(e) from e
         except Exception as e:
             logger.exception("Error stopping CML link %s in lab %s", link_id, lab_id)
@@ -254,7 +254,7 @@ def register_tools(mcp: FastMCP) -> None:
             for intf in (link_details["interface_a"], link_details["interface_b"]):
                 await client.put(f"/labs/{lab_id}/interfaces/{intf}/state/start")
             return True
-        except httpx.HTTPStatusError as e:
+        except httpx2.HTTPStatusError as e:
             raise sanitize_http_error(e) from e
         except Exception as e:
             logger.exception("Error connecting CML link %s in lab %s", link_id, lab_id)
@@ -285,7 +285,7 @@ def register_tools(mcp: FastMCP) -> None:
             for intf in (link_details["interface_a"], link_details["interface_b"]):
                 await client.put(f"/labs/{lab_id}/interfaces/{intf}/state/stop")
             return True
-        except httpx.HTTPStatusError as e:
+        except httpx2.HTTPStatusError as e:
             raise sanitize_http_error(e) from e
         except Exception as e:
             logger.exception("Error disconnecting CML link %s in lab %s", link_id, lab_id)

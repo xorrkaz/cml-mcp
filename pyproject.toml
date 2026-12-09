@@ -16,7 +16,7 @@ classifiers = [
     "Operating System :: OS Independent",
 ]
 dependencies = [
-    "httpx",
+    "httpx2>=2.14,<3",
     "fastmcp>=4,<5",
     "fastapi",
     "pydantic_strict_partial",

@@ -154,7 +154,7 @@ This is the most common contribution. The full conventions live in [AGENTS.md](A
             )
             resp = await client.post("/labs", data=payload)
             return UUID4Type(resp["id"])
-        except httpx.HTTPStatusError as e:
+        except httpx2.HTTPStatusError as e:
             raise ToolError(f"HTTP error {e.response.status_code}: {e.response.text}")
         except Exception as e:
             logger.exception("Error creating empty lab")

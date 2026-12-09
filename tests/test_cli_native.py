@@ -3,7 +3,7 @@
 
 from unittest.mock import AsyncMock, MagicMock
 
-import httpx
+import httpx2
 import pytest
 from fastmcp.exceptions import ToolError
 
@@ -40,6 +40,6 @@ async def test_native_cli_errors(label, commands, match):
 
 async def test_native_cli_404_explains_cml_version():
     client = _client()
-    client.post = AsyncMock(side_effect=httpx.HTTPStatusError("nf", request=MagicMock(), response=MagicMock(status_code=404)))
+    client.post = AsyncMock(side_effect=httpx2.HTTPStatusError("nf", request=MagicMock(), response=MagicMock(status_code=404)))
     with pytest.raises(ToolError, match="CML 2.11"):
         await _send_cli_command_native(client, LAB_ID, "R1", "show version", False, 0)

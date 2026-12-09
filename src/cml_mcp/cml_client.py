@@ -30,7 +30,7 @@ import uuid
 from typing import Any
 from urllib.parse import urlparse
 
-import httpx
+import httpx2
 import virl2_client
 
 API_TIMEOUT = 10  # seconds
@@ -138,7 +138,7 @@ class CMLClient:
             ssl_verify=verify_ssl,
             client_type=MCP_CLIENT_IDENTIFIER,
         )
-        self.client = httpx.AsyncClient(verify=verify_ssl, timeout=API_TIMEOUT, follow_redirects=False)
+        self.client = httpx2.AsyncClient(verify=verify_ssl, timeout=API_TIMEOUT, follow_redirects=False)
         self.client.headers.update({"X-CML-CLIENT": MCP_CLIENT_IDENTIFIER})
 
     @property
@@ -156,8 +156,8 @@ class CMLClient:
     async def _probe_authok(self) -> None:
         """
         GET /api/v0/authok using the currently set self.token.
-        Raises httpx.HTTPStatusError (401 if the token is invalid/expired/revoked)
-        or httpx.RequestError on transport failures.
+        Raises httpx2.HTTPStatusError (401 if the token is invalid/expired/revoked)
+        or httpx2.RequestError on transport failures.
         """
         url = f"{self.base_url}/api/v0/authok"
         resp = await self.client.get(url)
@@ -207,7 +207,7 @@ class CMLClient:
             self.needs_reauth = False
             try:
                 await self._probe_authok()
-            except httpx.HTTPStatusError as e:
+            except httpx2.HTTPStatusError as e:
                 self.token = None
                 self.needs_reauth = True
                 if e.response.status_code == 401:
@@ -218,7 +218,7 @@ class CMLClient:
                     ) from e
                 logger.exception("Failed to validate CML API token")
                 raise
-            except httpx.RequestError:
+            except httpx2.RequestError:
                 self.token = None
                 self.needs_reauth = True
                 logger.exception("Failed to validate CML API token")
@@ -267,14 +267,14 @@ class CMLClient:
             try:
                 await self._probe_authok()
                 return  # Already authenticated
-            except httpx.HTTPStatusError as e:
+            except httpx2.HTTPStatusError as e:
                 if e.response.status_code == 401:  # Unauthorized, re-authenticate
                     logger.debug("Authentication failed, re-authenticating")
                     self.token = None
                 else:
                     logger.exception("Error checking authentication")
                     raise e
-            except httpx.RequestError as e:
+            except httpx2.RequestError as e:
                 logger.exception("Error checking authentication")
                 raise e
 
@@ -314,7 +314,7 @@ class CMLClient:
             resp = await self.client.get(url, params=params)
             resp.raise_for_status()
             return resp.json() if not is_binary else resp.content
-        except httpx.RequestError as e:
+        except httpx2.RequestError as e:
             logger.exception("Error making GET request to %s", url)
             raise e
 
@@ -343,7 +343,7 @@ class CMLClient:
                         raise ResponseTooLargeError(total, max_bytes)
                     chunks.append(chunk)
                 return b"".join(chunks)
-        except httpx.RequestError as e:
+        except httpx2.RequestError as e:
             logger.exception("Error streaming GET request to %s", url)
             raise e
 
@@ -359,7 +359,7 @@ class CMLClient:
             if resp.status_code == 204:  # No content
                 return None
             return resp.json()
-        except httpx.RequestError as e:
+        except httpx2.RequestError as e:
             logger.exception("Error making POST request to %s", url)
             raise e
 
@@ -375,7 +375,7 @@ class CMLClient:
             if resp.status_code == 204:  # No content
                 return None
             return resp.json()
-        except httpx.RequestError as e:
+        except httpx2.RequestError as e:
             logger.exception("Error making PUT request to %s", url)
             raise e
 
@@ -391,7 +391,7 @@ class CMLClient:
             if resp.status_code == 204:  # No content
                 return None
             return resp.json()
-        except httpx.RequestError as e:
+        except httpx2.RequestError as e:
             logger.exception("Error making DELETE request to %s", url)
             raise e
 
@@ -407,14 +407,14 @@ class CMLClient:
             if resp.status_code == 204:  # No content
                 return None
             return resp.json()
-        except httpx.RequestError as e:
+        except httpx2.RequestError as e:
             logger.exception("Error making PATCH request to %s", url)
             raise e
 
     async def close(self) -> None:
         """Close the HTTP client and clean up all resources."""
         try:
-            # Close the httpx async client which should clean up connection pools and semaphores
+            # Close the httpx2 async client which should clean up connection pools and semaphores
             await self.client.aclose()
             logger.debug("HTTP client closed successfully")
         except Exception:

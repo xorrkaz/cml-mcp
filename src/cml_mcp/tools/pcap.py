@@ -30,7 +30,7 @@ import base64
 import logging
 from typing import Annotated, Literal
 
-import httpx
+import httpx2
 from fastmcp import FastMCP
 from fastmcp.exceptions import ToolError
 
@@ -99,7 +99,7 @@ def register_tools(mcp: FastMCP) -> None:
                 raise ValueError("Either 'maxpackets' or 'maxtime' must be specified")
             await client.put(f"/labs/{lab_id}/links/{link_id}/capture/start", data=payload)
             return True
-        except httpx.HTTPStatusError as e:
+        except httpx2.HTTPStatusError as e:
             raise sanitize_http_error(e) from e
         except Exception as e:
             logger.exception("Error starting packet capture on link %s in lab %s", link_id, lab_id)
@@ -121,7 +121,7 @@ def register_tools(mcp: FastMCP) -> None:
         try:
             await client.put(f"/labs/{lab_id}/links/{link_id}/capture/stop")
             return True
-        except httpx.HTTPStatusError as e:
+        except httpx2.HTTPStatusError as e:
             raise sanitize_http_error(e) from e
         except Exception as e:
             logger.exception("Error stopping packet capture on link %s in lab %s", link_id, lab_id)
@@ -145,7 +145,7 @@ def register_tools(mcp: FastMCP) -> None:
             status = await client.get(f"/labs/{lab_id}/links/{link_id}/capture/status")
             # See DEVELOPMENT.md "Object-typed return values" for why this is a dict, not a model instance.
             return PCAPStatusResponse(**status).model_dump(exclude_unset=True)
-        except httpx.HTTPStatusError as e:
+        except httpx2.HTTPStatusError as e:
             raise sanitize_http_error(e) from e
         except Exception as e:
             logger.exception("Error checking packet capture status on link %s in lab %s", link_id, lab_id)
@@ -170,7 +170,7 @@ def register_tools(mcp: FastMCP) -> None:
             packets = await client.get(f"/pcap/{key}/packets")
             # See DEVELOPMENT.md "Object-typed return values" for why this is a dict, not a model instance.
             return [PCAPItem(**packet).model_dump(exclude_unset=True) for packet in packets]
-        except httpx.HTTPStatusError as e:
+        except httpx2.HTTPStatusError as e:
             raise sanitize_http_error(e) from e
         except Exception as e:
             logger.exception("Error getting packet capture overview on link %s in lab %s", link_id, lab_id)
@@ -204,7 +204,7 @@ def register_tools(mcp: FastMCP) -> None:
             # Encode the binary PCAP data to a base64 string
             encoded_pcap = base64.b64encode(pcap_data).decode("utf-8")
             return encoded_pcap
-        except httpx.HTTPStatusError as e:
+        except httpx2.HTTPStatusError as e:
             raise sanitize_http_error(e) from e
         except ToolError:
             raise

@@ -28,7 +28,7 @@ Interface management tools for CML MCP server.
 
 import logging
 
-import httpx
+import httpx2
 from fastmcp import FastMCP
 from fastmcp.exceptions import ToolError
 
@@ -102,7 +102,7 @@ def register_tools(mcp: FastMCP) -> None:
                 mac_address=mac_address,
             )
             return await add_interface(lab_id, payload, client)
-        except httpx.HTTPStatusError as e:
+        except httpx2.HTTPStatusError as e:
             raise sanitize_http_error(e) from e
         except Exception as e:
             logger.exception("Error adding interface to node %s in lab %s", node, lab_id)
@@ -132,7 +132,7 @@ def register_tools(mcp: FastMCP) -> None:
             resp = await client.get(f"/labs/{lab_id}/nodes/{node_id}/interfaces", params={"data": True, "operational": False})
             # See DEVELOPMENT.md "Object-typed return values" for why this is a dict, not a model instance.
             return [SimplifiedInterfaceResponse(**iface).model_dump(exclude_unset=True) for iface in resp]
-        except httpx.HTTPStatusError as e:
+        except httpx2.HTTPStatusError as e:
             raise sanitize_http_error(e) from e
         except Exception as e:
             logger.exception("Error getting interfaces for node %s in lab %s", node_id, lab_id)

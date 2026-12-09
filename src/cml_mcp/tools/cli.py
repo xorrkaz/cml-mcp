@@ -31,7 +31,7 @@ import logging
 import os
 import re
 
-import httpx
+import httpx2
 from fastmcp import Context, FastMCP
 from fastmcp.exceptions import ToolError
 from fastmcp.telemetry import get_tracer
@@ -146,7 +146,7 @@ async def _send_cli_command_native(
             data={"config_command": config_command, "command": command, "serial_port": console, "timeout": 300},
             timeout=310,  # Slightly above the server-side max CLI timeout (300s).
         )
-    except httpx.HTTPStatusError as e:
+    except httpx2.HTTPStatusError as e:
         if e.response.status_code == 404:  # The node was just resolved, so the route itself is missing (CML < 2.11).
             raise ToolError(
                 "This CML server has no /cli API (added in CML 2.11), and PyATS needs a username and password. "
@@ -164,7 +164,7 @@ async def _run_cli(ctx: Context, lab_id: UUID4Type, label: str, commands: str, c
             # asyncio.to_thread keeps the blocking PyATS work off the event loop and avoids os.chdir() races.
             return await asyncio.to_thread(_run_cli_command_sync, client, lab_id, label, commands, config_command, console, ctx)
         return await _send_cli_command_native(client, lab_id, str(label), commands, config_command, console)
-    except httpx.HTTPStatusError as e:
+    except httpx2.HTTPStatusError as e:
         raise sanitize_http_error(e) from e
     except ToolError:
         raise
@@ -201,7 +201,7 @@ def register_tools(mcp: FastMCP) -> None:
         return_lines = []
         try:
             resp = await client.get(f"/labs/{lab_id}/nodes/{node_id}/consoles/{console}/log")
-        except httpx.HTTPStatusError as e:
+        except httpx2.HTTPStatusError as e:
             if e.response.status_code == 400:
                 raise ToolError(f"Console index {console} does not exist for node {node_id}") from e
             raise sanitize_http_error(e) from e
