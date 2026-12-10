@@ -6,20 +6,18 @@
 from enum import StrEnum
 from typing import Annotated
 
-from fastapi import Body
 from pydantic import BaseModel, Field
 
+from simple_common.schemas.api_versioning import CMLVersion
+from simple_common.schemas.types import MultiLineStr, OneLineStr, UUID4Type
 from simple_webserver.schemas.common import (
     Coordinate,
     DefinitionID,
     Label,
-    MultiLineStr,
     NodeStateModel,
-    OneLineStr,
     PinnedComputeID,
     PyAtsCredentials,
     TagArray,
-    UUID4Type,
 )
 
 NodeLabel = Annotated[
@@ -158,6 +156,8 @@ class NodeBaseExtended(NodeBase):
 # Exactly the base properties are updatable, but we can also use string to set just
 # the main config file or a single object outside an array
 class NodeUpdate(NodeBaseExtended, extra="forbid"):
+    """Object with a node's updatable properties."""
+
     cpus: Cpus = Field(default=None)
     pinned_compute_id: PinnedComputeID = Field(default=None)
 
@@ -179,6 +179,8 @@ class NodeDefined(NodeDefinedBase):
 
 
 class NodeCreate(NodeDefined, extra="forbid"):
+    """Object with a node's fundamental properties."""
+
     pass
 
 
@@ -212,6 +214,11 @@ class NodeOperationalData(BaseModel, extra="forbid"):
         description="Node was launched with resources from the given resource pool.",
     )
     iol_app_id: IOLAppId = Field(default=None)
+    # Optional (relaxed from simple): CML 2.9 and 2.10 do not report it.
+    is_wireless: bool | None = Field(
+        default=None,
+        json_schema_extra=CMLVersion.V2_11.introduced(),
+    )
     serial_consoles: list[ConsoleKeyDetails] = Field(default_factory=list)
 
 
@@ -238,15 +245,6 @@ class NodeResponse(Node, extra="forbid"):
     configuration: NodeConfigurationFiles = Field(default=None)
 
 
-NodeCreateBody = Annotated[
-    NodeCreate, Body(description="A JSON object with a node's fundamental properties.")
-]
-
-NodeUpdateBody = Annotated[
-    NodeUpdate, Body(description="A JSON object with a node's updatable properties.")
-]
-
-
 # responses
 class NodeStateResponse(BaseModel, extra="forbid"):
     state: OneLineStr = Field(default=None)
@@ -265,3 +263,44 @@ MixedNodeResponse = Annotated[
     NodeResponse | SimplifiedNodeResponse,
     Field(description="The response body is a JSON node object."),
 ]
+
+CLI_DEFAULT_TIMEOUT = 60  # seconds
+CLI_MAX_TIMEOUT = 300  # seconds
+
+
+class NodeCliCommandRequest(BaseModel, extra="forbid"):
+    """Request body for running a CLI command on a running lab node."""
+
+    config_command: bool = Field(
+        default=False,
+        description=(
+            "When True, run the command in configuration mode (do not include "
+            "`configure terminal` or `end`). When False, run in exec/operational mode."
+        ),
+        examples=[False],
+    )
+    command: Annotated[MultiLineStr, Field(min_length=1)] = Field(
+        ...,
+        description=(
+            "The CLI command to run on the node. Newlines are allowed so a "
+            "config-mode block (e.g. interface then ip address) stays in one "
+            "Unicon session. Do not include `configure terminal` or `end`."
+        ),
+        examples=["show ip interface brief"],
+    )
+    serial_port: int = Field(
+        default=0,
+        ge=0,
+        description=(
+            "The serial console line/port to use. Defaults to 0 (the first serial console)."
+        ),
+    )
+    timeout: int = Field(
+        default=CLI_DEFAULT_TIMEOUT,
+        ge=1,
+        le=CLI_MAX_TIMEOUT,
+        description=(
+            "Maximum time in seconds to wait for the command to finish. "
+            f"Capped at {CLI_MAX_TIMEOUT}s."
+        ),
+    )

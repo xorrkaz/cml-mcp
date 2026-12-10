@@ -9,11 +9,10 @@ from typing import Annotated
 from fastapi import Path
 from pydantic import BaseModel, Field
 
+from simple_common.schemas.types import OneLineStr, UUID4Type
 from simple_webserver.schemas.common import (
     HTTP_URL_REG,
     DefinitionID,
-    OneLineStr,
-    UUID4Type,
 )
 from simple_webserver.schemas.labs import LabDescription, LabTitle
 

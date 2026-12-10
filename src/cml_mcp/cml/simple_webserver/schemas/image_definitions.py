@@ -8,11 +8,10 @@ from typing import Annotated
 from fastapi import Body
 from pydantic import BaseModel, Field, model_validator
 
+from simple_common.schemas.types import MultiLineStr, OneLineStr
 from simple_webserver.schemas.common import (
     DefinitionID,
     FilePath,
-    MultiLineStr,
-    OneLineStr,
     PyAtsCredentials,
 )
 from simple_webserver.schemas.nodes import NodeConfigurationContent
@@ -97,8 +96,6 @@ class ImageDefinition(BaseModel, extra="forbid"):
             return self
         raise ValueError("Either disk_image or docker_tag must be provided")
 
-
-ImageDefinitionBody = Annotated[ImageDefinition, Body(...)]
 
 ImageDefinitionReadOnlyBody = Annotated[
     bool, Body(description="Desired image definition's read-only state.")

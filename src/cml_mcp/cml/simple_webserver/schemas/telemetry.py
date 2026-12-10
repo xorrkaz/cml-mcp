@@ -5,13 +5,12 @@
 #
 from datetime import datetime
 from enum import StrEnum, auto
-from typing import Annotated, Any
+from typing import Any
 
-from fastapi import Body
 from pydantic import BaseModel, Field
 
-from simple_common.schemas import OptInStatus, TelemetryEventCategory
-from simple_webserver.schemas.common import MultiLineStr, OneLineStr
+from simple_common.schemas.enums import OptInStatus, TelemetryEventCategory
+from simple_common.schemas.types import MultiLineStr, OneLineStr
 
 
 class FeedbackScope(StrEnum):
@@ -50,23 +49,9 @@ class OptInGetResponse(OptInBase, extra="forbid"):
 
 
 class OptInUpdate(OptInBase, extra="forbid"):
+    """Object describing the desired state of the telemetry feature."""
+
     pass
-
-
-OptInUpdateBody = Annotated[
-    OptInUpdate,
-    Body(
-        description="The request body is a JSON object describing the desired state "
-        "of the telemetry feature."
-    ),
-]
-
-FeedbackBody = Annotated[
-    FeedbackSchema,
-    Body(
-        description="The request body is a JSON object with the feedback in free form."
-    ),
-]
 
 
 class TelemetryEventResponse(BaseModel, extra="forbid"):

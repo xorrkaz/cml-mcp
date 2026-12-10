@@ -13,13 +13,10 @@ from simple_webserver.schemas.common import (
     DOMAIN_REG,
     PORT_REG,
     GroupName,
-    MultiLineStr,
-    OneLineStr,
     Password,
-    Timeout,
     UserName,
-    UUID4Type,
 )
+from simple_common.schemas.types import MultiLineStr, OneLineStr, Timeout, UUID4Type
 
 RESOURCE_POOL_DESCRIPTION = "Resource pool or template ID for new user accounts."
 LDAP_SERVER_URLS_PATTERN = rf"^(?:ldaps?://(?:{DOMAIN_REG})(?::{PORT_REG})?)(?: ldaps?://(?:{DOMAIN_REG})(?::{PORT_REG})?)*$"

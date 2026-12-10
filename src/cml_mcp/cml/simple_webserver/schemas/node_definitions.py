@@ -8,16 +8,16 @@ from enum import StrEnum, auto
 from typing import Annotated, Literal
 
 from fastapi import Body
-from pydantic import AfterValidator, BaseModel, Field, conlist, model_validator
+from pydantic import AfterValidator, BaseModel, Field, model_validator
 
-from simple_common.schemas import ConfigurationMediaType, DomainDriver
+from simple_common.schemas.api_versioning import CMLVersion
+from simple_common.schemas.enums import ConfigurationMediaType, DomainDriver
+from simple_common.schemas.types import MultiLineStr, OneLineStr
 from simple_webserver.schemas.common import (
     DefinitionID,
     DeviceNature,
     DriverType,
     FilePath,
-    MultiLineStr,
-    OneLineStr,
     PyAtsCredentials,
     PyAtsOs,
     PyAtsToken,
@@ -166,8 +166,8 @@ class Interfaces(BaseModel, extra="forbid"):
         ge=0,
         le=4,
     )
-    physical: conlist(PhysicalField, min_length=1) = Field(
-        ..., description="List of physical interfaces."
+    physical: list[PhysicalField] = Field(
+        ..., description="List of physical interfaces.", min_length=1
     )
     has_loopback_zero: bool = Field(
         ..., description="Has `loopback0` interface (used with ANK)."
@@ -187,11 +187,11 @@ class Interfaces(BaseModel, extra="forbid"):
         " preceding any serial interface; default 0 means "
         "all interfaces are Ethernet.",
     )
-    loopback: conlist(LoopBackField, min_length=1) = Field(
-        default=None, description="List of loopback interfaces."
+    loopback: list[LoopBackField] = Field(
+        default=None, description="List of loopback interfaces.", min_length=1
     )
-    management: conlist(ManagementField, min_length=1) = Field(
-        default=None, description="List of management interfaces."
+    management: list[ManagementField] = Field(
+        default=None, description="List of management interfaces.", min_length=1
     )
 
     @model_validator(mode="after")
@@ -211,22 +211,46 @@ class VMProperties(BaseModel, extra="forbid"):
     cpu_limit: bool = Field(default=None, description="CPU Limit.")
 
 
-CompletedNode = Annotated[OneLineStr, Field(max_length=128)]
+BootLine = Annotated[
+    OneLineStr,
+    Field(
+        max_length=128, description="Consider node booted if line appears on console"
+    ),
+]
 
 
 class Boot(BaseModel, extra="forbid"):
     # just a random upper bound
     timeout: int = Field(..., description="Timeout (seconds).", examples=[60], le=86400)
-    completed: conlist(CompletedNode, min_length=1) = Field(
+    completed: list[BootLine] = Field(
         default=None,
-        description='A list of strings which should be matched to determine when the node is "ready".',
-        examples=[[CompletedNode("string")]],
+        min_length=1,
+        description="List of boot lines matched on every node start",
+        examples=[[BootLine("System startup has completed")]],
+    )
+    restarted: list[BootLine] = Field(
+        default=None,
+        min_length=1,
+        description="List of boot lines matched on second and following starts",
+        examples=[[BootLine("System configuration was reloaded")]],
+        json_schema_extra=CMLVersion.V2_11.introduced(),
+    )
+    initial: list[BootLine] = Field(
+        default=None,
+        min_length=1,
+        description="List of boot lines matched only on first node start",
+        examples=[[BootLine("Day 0 configuration was applied")]],
+        json_schema_extra=CMLVersion.V2_11.introduced(),
     )
     uses_regex: bool = Field(
         default=None,
-        description="Whether the strings in `completed` should be treated as regular expressions or not.",
+        description="Whether boot lines should be treated as regular expressions or not.",
     )
     # Reported by CML 2.11 and later; absent on older controllers.
+    initial: list[str] | None = Field(
+        default=None,
+        description="Boot lines matched only on the first node start.",
+    )
     restarted: list[str] | None = Field(
         default=None,
         description="Strings which indicate that the node has restarted after it booted.",
@@ -353,8 +377,8 @@ class ConfigurationProvisioning(BaseModel, extra="forbid"):
     Provisioning configuration details.
     """
 
-    files: conlist(ConfigurationFile, min_length=1) = Field(
-        ..., description="List of node configuration file objects."
+    files: list[ConfigurationFile] = Field(
+        ..., description="List of node configuration file objects.", min_length=1
     )
     media_type: ConfigurationMediaType = Field(
         ..., description="The type of the configuration media."
@@ -384,21 +408,15 @@ class Device(BaseModel, extra="forbid"):
     interfaces: Interfaces = Field(...)
 
 
-class Icon(StrEnum):
-    router = auto()
-    switch = auto()
-    server = auto()
-    host = auto()
-    cloud = auto()
-    firewall = auto()
-    access_point = auto()
-    wlc = auto()
-
-
 URI_BASE64_IMAGE_CONTENT_REGEX = re.compile(
     r"^data:image/(png|jpeg|svg\+xml);base64,((?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{4}|"
     r"[A-Za-z0-9+/]{3}=|[A-Za-z0-9+/]{2}={2}))$"
 )
+
+
+def validate_builtin_icon(icon_name: str) -> str:
+    # MCP adaptation: the list of built-in icons lives on the server, which validates the name itself.
+    return icon_name
 
 
 def validate_icon_uri(uri: str) -> str:
@@ -411,6 +429,7 @@ def validate_icon_uri(uri: str) -> str:
     return uri
 
 
+BuiltInIcon = Annotated[OneLineStr, AfterValidator(validate_builtin_icon)]
 IconDataUri = Annotated[OneLineStr, AfterValidator(validate_icon_uri)]
 
 
@@ -425,13 +444,16 @@ class Ui(BaseModel, extra="forbid"):
         min_length=1,
         max_length=32,
     )
-    icon: Icon | IconDataUri = Field(
+    icon: IconDataUri | BuiltInIcon = Field(
         ...,
         description="The icon to use with this node type."
-        "Select one from the list or pass custom URI with "
+        "Select one from the built-in manifest loaded at startup or pass custom URI with "
         "png|jpeg|svg+xml image encoded to base64 in following "
         "format: data:<MIME_TYPE>;base64,<BASE_64_CONTENT>"
         "image size should not exceed 100kB before encoding.",
+        json_schema_extra=CMLVersion.V2_11.changed(
+            "Icon now accepts built-in name or data URI"
+        ),
     )
 
     label: OneLineStr = Field(
@@ -567,8 +589,6 @@ class SimplifiedNodeDefinition(BaseModel, extra="forbid"):
     sim: SimulationUiSimplified = Field(...)
     image_definitions: list[DefinitionID] = Field(default_factory=list)
 
-
-NodeDefinitionBody = Annotated[NodeDefinition, Body(...)]
 
 NodeDefinitionReadOnlyBody = Annotated[
     bool, Body(description="Desired node definition's read-only state.")

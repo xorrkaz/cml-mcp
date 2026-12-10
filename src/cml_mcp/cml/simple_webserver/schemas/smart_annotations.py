@@ -5,15 +5,15 @@
 #
 from typing import Annotated
 
-from fastapi import Body
 from pydantic import BaseModel, Field
 
 from cml_mcp.border_style import BorderStyleLiteral
+from simple_common.schemas.api_versioning import CMLVersion
+from simple_common.schemas.types import OneLineStr, UUID4Type
 from simple_webserver.schemas.common import (
+    BORDER_STYLE_CHANGED,
     COLOR_EXAMPLES_STR,
     AnnotationColor,
-    OneLineStr,
-    UUID4Type,
 )
 
 SmartTag = Annotated[
@@ -78,7 +78,7 @@ class SmartAnnotationBase(BaseModel):
         description="Border style: solid, dotted, or dashed.",
     )
     fill_color: AnnotationColor = Field(
-        default=None,
+        default="#00000000",
         description=f"Fill color of the smart annotation {COLOR_EXAMPLES_STR}.",
     )
     border_color: AnnotationColor = Field(
@@ -102,18 +102,13 @@ class SmartAnnotation(SmartAnnotationBase, extra="forbid"):
 
 
 class SmartAnnotationUpdate(SmartAnnotationBase, extra="forbid"):
-    """Parameters that the smart annotation will be updated with."""
+    """
+    Parameters that the smart annotation will be updated with.
+    Only supplied properties will be updated.
+    """
 
     tag: SmartTag | None = Field(default=None)
 
-
-SmartAnnotationUpdateBody = Annotated[
-    SmartAnnotationUpdate,
-    Body(
-        description="A JSON object with properties to update a smart annotation. "
-        "Only supplied properties will be updated."
-    ),
-]
 
 SmartAnnotationResponse = Annotated[
     SmartAnnotation, Field(description="The response body is a JSON annotation object.")

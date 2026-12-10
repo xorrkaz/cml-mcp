@@ -8,12 +8,11 @@ from typing import Annotated
 
 from fastapi import Path, Query
 
+from simple_common.schemas.types import OneLineStr, UUID4Type
 from simple_webserver.schemas.common import (
     DOMAIN_REG,
     PORT_REG,
-    OneLineStr,
     Permission,
-    UUID4Type,
 )
 
 HOSTNAME_QUERY_REG = rf"^({DOMAIN_REG})(:{PORT_REG})?$"
@@ -192,25 +191,27 @@ HostNameQueryParameter = Annotated[
             {
                 "hostname": {
                     "value": "port-forwarder.example.com:12250",
-                    "summary": "A port forwarder points to the terminal ssh server of the controller.",
+                    "summary": "A port forwarder points to the terminal ssh server "
+                    "of the controller.",
                 }
             },
             {
                 "ipv4_address": {
-                    "value": "10.111.23.23:22",
+                    "value": "10.111.23.23:22",  # NOSONAR
                     "summary": "IP address of the controller, default port 22 can be omitted.",
                 }
             },
             {
                 "ipv6_address": {
-                    "value": "[2001:420:7357::1]:12250",
+                    "value": "[2001:420:7357::1]:12250",  # NOSONAR
                     "summary": "IPv6 address of the controller, in brackets.",
                 }
             },
             {
                 "link_local_ipv6_address": {
                     "value": r"[fe80:420:7357::%ens224]:12250",
-                    "summary": "A link-local IPv6 address of the controller, via client's ens224 interface.",
+                    "summary": "A link-local IPv6 address of the controller, "
+                    "via client's ens224 interface.",
                 }
             },
         ],
@@ -222,8 +223,7 @@ AuthGroupFilterQueryParameter = Annotated[
     Query(
         description="An optional filter that will be applied to the groups.",
         examples=[
-            "(& (memberof=CN=parent_group,OU=groups,DC=corp,DC=com) "
-            "(objectclass=group) )"
+            "(& (memberof=CN=parent_group,OU=groups,DC=corp,DC=com) (objectclass=group) )"
         ],
         max_length=1024,
         alias="filter",

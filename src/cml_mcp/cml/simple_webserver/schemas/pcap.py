@@ -7,10 +7,11 @@ from datetime import datetime
 from enum import StrEnum, auto
 from typing import Annotated, Literal
 
-from fastapi import Body, Path
+from fastapi import Path
 from pydantic import BaseModel, Field, model_validator
 
-from simple_webserver.schemas.common import IPAddress, MACAddress, OneLineStr, UUID4Type
+from simple_common.schemas.types import OneLineStr, UUID4Type
+from simple_webserver.schemas.common import IPAddress, MACAddress
 
 LINK_ENCAP_DESCRIPTION = "Link encapsulation"
 PCAP_MAX_PACKETS = 1_000_000
@@ -95,22 +96,16 @@ class PCAPStatusBase(BaseModel, extra="forbid"):
 
 
 class PCAPStart(PCAPStartBase, extra="forbid"):
+    """
+    Object with Parameters to start PCAP.
+    At least one of 'maxpackets' or 'maxtime' must be specified.
+    """
+
     @model_validator(mode="after")
     def check_at_least_one(self):
         if self.maxpackets is None and self.maxtime is None:
             raise ValueError("Either 'maxpackets' or 'maxtime' must be specified")
         return self
-
-
-PCAPStartBody = Annotated[
-    PCAPStart,
-    Body(
-        description=(
-            "Send parameters in JSON format to start PCAP."
-            " At least one of 'maxpackets' or 'maxtime' must be specified."
-        )
-    ),
-]
 
 
 class PCAPConfigStatus(PCAPStatusBase, extra="forbid"):

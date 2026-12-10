@@ -5,17 +5,16 @@
 #
 from typing import Annotated
 
-from fastapi import Body, Path
-from pydantic import BaseModel, Field
+from fastapi import Path
+from pydantic import BaseModel, ConfigDict, Field
 
+from simple_common.schemas.types import OneLineStr, UUID4Type
 from simple_webserver.schemas.common import (
     BaseDBModel,
     DirectoryDn,
     GenericDescription,
     GroupName,
-    OneLineStr,
     UUID4ArrayType,
-    UUID4Type,
 )
 from simple_webserver.schemas.labs import LabGroupAssociation
 
@@ -67,20 +66,17 @@ class GroupAssocNew(BaseModel):
 
 
 class GroupCreate(GroupCreateBase, GroupAssocNew, extra="forbid"):
-    pass
+    model_config = ConfigDict(extra="forbid")
 
 
 class GroupUpdate(GroupUpdateBase, GroupAssocNew, extra="forbid"):
-    pass
-
-
-GroupCreateBodyParameter = Annotated[GroupCreate, Body(...)]
-
-GroupUpdateBodyParameter = Annotated[GroupUpdate, Body(...)]
+    model_config = ConfigDict(extra="forbid")
 
 
 class GroupResponse(BaseDBModel, GroupCreateBase, GroupAssocNew, extra="forbid"):
     """Information about a group."""
+
+    model_config = ConfigDict(extra="forbid")
 
     directory_dn: DirectoryDn = Field(...)
     directory_exists: bool | None = Field(

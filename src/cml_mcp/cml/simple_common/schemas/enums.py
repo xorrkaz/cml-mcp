@@ -3,37 +3,21 @@
 # Copyright (c) 2019-2026, Cisco Systems, Inc.
 # All rights reserved.
 #
+from __future__ import annotations
 
 from enum import StrEnum, auto
 
-# disk image formats supported for VMs
-QCOW2 = "qcow2"
-QCOW = "qcow"
-TAR = "tar"
-TARGZ = "tar.gz"
-SUPPORTED_IMAGE_FORMATS = [QCOW2, QCOW, TAR, TARGZ]
-
-# valid parameters for LinkCondition API schema
-LINK_CONDITION_PARAMETERS = (
-    "bandwidth",
-    "latency",
-    "delay_corr",
-    "limit",
-    "loss",
-    "loss_corr",
-    "gap",
-    "duplicate",
-    "duplicate_corr",
-    "jitter",
-    "reorder_prob",
-    "reorder_corr",
-    "corrupt_prob",
-    "corrupt_corr",
-)
+from simple_common.schemas.constants import SUPPORTED_IMAGE_FORMATS
 
 
-def empty_link_condition() -> dict[str, None]:
-    return dict.fromkeys(LINK_CONDITION_PARAMETERS)
+class ConfigRowName(StrEnum):
+    SYSTEM = "system"
+    LDAP = "ldap"
+    RADIUS = "radius"
+    AUTOSTART = "autostart"
+    OIDC = "oidc"
+    OAUTH2 = "oauth2"
+    SAML = "saml"
 
 
 class AuthMethod(StrEnum):
@@ -54,9 +38,46 @@ class AuthSource(StrEnum):
     OAUTH2 = auto()
 
 
+class TokenType(StrEnum):
+    SESSION = auto()
+    API = auto()
+
+
 class BootEventType(StrEnum):
     MONITOR = "MONITOR"
     BOOTED = "BOOTED"
+
+
+class BorderStyle(StrEnum):
+    SOLID = "solid"
+    DOTTED = "dotted"
+    DASHED = "dashed"
+
+
+_LEGACY_BORDER_STYLE_WIRE: dict[str, str] = {
+    "": BorderStyle.SOLID.value,
+    "2,2": BorderStyle.DOTTED.value,
+    "4,2": BorderStyle.DASHED.value,
+}
+
+
+def migrate_legacy_border_style(value: object) -> str:
+    """Convert canvas dash-pattern wire values to solid/dotted/dashed."""
+    wire = "" if value is None else str(value)
+    if wire in BorderStyle._value2member_map_:
+        return wire
+    return _LEGACY_BORDER_STYLE_WIRE.get(wire, wire)
+
+
+def migrate_topology_border_styles(topology: dict) -> None:
+    """Rewrite annotation and smart-annotation border_style values in place."""
+    for key in ("annotations", "smart_annotations"):
+        items = topology.get(key)
+        if not isinstance(items, list):
+            continue
+        for item in items:
+            if isinstance(item, dict) and "border_style" in item:
+                item["border_style"] = migrate_legacy_border_style(item["border_style"])
 
 
 class ComputeState(StrEnum):
@@ -76,6 +97,13 @@ class ComputeState(StrEnum):
     @property
     def is_initial(self) -> bool:
         return self is ComputeState.REGISTERED or self is ComputeState.READY
+
+
+class SystemHealthStatus(StrEnum):
+    OK = "ok"
+    WARNING = "warning"
+    ERROR = "error"
+    UNKNOWN = "unknown"
 
 
 class ConfigurationMediaType(StrEnum):

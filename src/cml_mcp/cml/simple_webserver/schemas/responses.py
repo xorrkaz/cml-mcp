@@ -7,7 +7,7 @@ from typing import Annotated
 
 from pydantic import BaseModel, Field
 
-from simple_webserver.schemas.common import MultiLineStr, UUID4Type
+from simple_common.schemas.types import MultiLineStr, UUID4Type
 
 
 class ErrorResponse(BaseModel, extra="forbid"):
@@ -37,6 +37,7 @@ class IdResponse(BaseModel, extra="forbid"):
 ConvergenceResponse = Annotated[
     bool,
     Field(
-        description="The response body is a JSON object with a boolean indicating if convergence has occurred"
+        description="The response body is a JSON object with a boolean indicating "
+        "if convergence has occurred"
     ),
 ]

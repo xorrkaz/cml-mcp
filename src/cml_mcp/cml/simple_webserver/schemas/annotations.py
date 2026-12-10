@@ -11,12 +11,12 @@ from pydantic import BaseModel, Field
 from pydantic_strict_partial import create_partial_model
 
 from cml_mcp.border_style import BorderStyleLiteral
+from simple_common.schemas.api_versioning import CMLVersion
+from simple_common.schemas.types import MultiLineStr, OneLineStr, UUID4Type
 from simple_webserver.schemas.common import (
+    BORDER_STYLE_CHANGED,
     COLOR_EXAMPLES_STR,
     AnnotationColor,
-    MultiLineStr,
-    OneLineStr,
-    UUID4Type,
 )
 
 CoordinateFloat = Annotated[
@@ -72,6 +72,15 @@ class RotationMixin(BaseModel):
 
 class TextAnnotation(AnnotationBase, RotationMixin, extra="forbid"):
     type: Literal[AnnotationType.TEXT]
+    thickness: int = Field(
+        ...,
+        ge=0,
+        le=32,
+        description="Line thickness.",
+        json_schema_extra=CMLVersion.V2_11.changed(
+            "Text annotations now allow thickness 0"
+        ),
+    )
     text_bold: bool = Field(..., description="Text style bold.")
     text_content: MultiLineStr = Field(
         ..., min_length=0, max_length=8192, description="Text element content."
@@ -86,6 +95,12 @@ class TextAnnotation(AnnotationBase, RotationMixin, extra="forbid"):
     text_unit: Literal["pt", "px", "em"] = Field(
         ..., description="Unit of the given text size."
     )
+    # CML 2.11 and later. Optional with no default so they are not sent to (or expected from) older controllers.
+    shadow_enabled: bool | None = Field(default=None, description="Enable text shadow rendering for this text annotation.")
+    shadow_color: OneLineStr | None = Field(default=None, description="Text shadow color, e.g. #808080FF.")
+    shadow_distance: int | None = Field(default=None, ge=0, le=32, description="Text shadow distance in pixels.")
+    shadow_blur: int | None = Field(default=None, ge=0, le=20, description="Text shadow blur radius in pixels.")
+    shadow_angle: int | None = Field(default=None, ge=0, le=360, description="Text shadow angle in degrees.")
 
 
 class RectangleAnnotation(AnnotationBase, RotationMixin, X2Y2Mixin, extra="forbid"):
@@ -150,13 +165,6 @@ AnnotationUuidDescription = "Annotation Unique identifier."
 # explicitly set extra='forbid' to raise ResponseValidationError
 # when data not present in schema is about to be exposed to user
 class TextAnnotationResponse(TextAnnotation, extra="forbid"):
-    # Reported by CML 2.11 and later; absent on older controllers.
-    shadow_enabled: bool | None = Field(default=None, description="Text shadow is enabled.")
-    shadow_color: str | None = Field(default=None, description="Text shadow color.")
-    shadow_distance: int | None = Field(default=None, description="Text shadow distance.")
-    shadow_blur: int | None = Field(default=None, description="Text shadow blur.")
-    shadow_angle: int | None = Field(default=None, description="Text shadow angle in degrees.")
-
     id: UUID4Type = Field(..., description=AnnotationUuidDescription)
 
 

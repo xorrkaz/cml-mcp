@@ -26,7 +26,7 @@ def test_node_definition_boot_accepts_restarted():
 
 def test_lab_accepts_operational():
     lab = {**_load("get_cml_lab_by_title.json"), "operational": {"disk_usage": None}}
-    assert Lab(**lab).operational == {"disk_usage": None}
+    assert Lab(**lab).operational.model_dump() == {"disk_usage": None}
 
 
 def test_text_annotation_accepts_shadow_fields():
