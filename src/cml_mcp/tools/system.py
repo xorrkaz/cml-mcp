@@ -29,7 +29,7 @@ System information and statistics tools for CML MCP server.
 import logging
 from typing import Any
 
-import httpx
+import httpx2
 from fastmcp import FastMCP
 from fastmcp.exceptions import ToolError
 
@@ -64,7 +64,7 @@ def register_tools(mcp: FastMCP) -> None:
             info = await client.get("/system_information")
             # See DEVELOPMENT.md "Object-typed return values" for why this is a dict, not a model instance.
             return SystemInformation(**info).model_dump(exclude_unset=True)
-        except httpx.HTTPStatusError as e:
+        except httpx2.HTTPStatusError as e:
             raise sanitize_http_error(e) from e
         except Exception as e:
             logger.exception("Error getting CML information")
@@ -90,7 +90,7 @@ def register_tools(mcp: FastMCP) -> None:
             status = await client.get("/system_health")
             # See DEVELOPMENT.md "Object-typed return values" for why this is a dict, not a model instance.
             return SystemHealth(**status).model_dump(exclude_unset=True)
-        except httpx.HTTPStatusError as e:
+        except httpx2.HTTPStatusError as e:
             raise sanitize_http_error(e) from e
         except Exception as e:
             logger.exception("Error getting CML status")
@@ -117,7 +117,7 @@ def register_tools(mcp: FastMCP) -> None:
             stats = await client.get("/system_stats")
             # See DEVELOPMENT.md "Object-typed return values" for why this is a dict, not a model instance.
             return SystemStats(**stats).model_dump(exclude_unset=True)
-        except httpx.HTTPStatusError as e:
+        except httpx2.HTTPStatusError as e:
             raise sanitize_http_error(e) from e
         except Exception as e:
             logger.exception("Error getting CML statistics")
@@ -145,7 +145,7 @@ def register_tools(mcp: FastMCP) -> None:
             # with Python classes for datetime rather than as pure JSON.  Cursor
             # is notably affected whereas Claude Desktop is not.
             return dict(licensing_info)
-        except httpx.HTTPStatusError as e:
+        except httpx2.HTTPStatusError as e:
             raise sanitize_http_error(e) from e
         except Exception as e:
             logger.exception("Error getting CML licensing details")

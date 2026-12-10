@@ -28,7 +28,7 @@ Node definition tools for CML MCP server.
 
 import logging
 
-import httpx
+import httpx2
 from fastmcp import FastMCP
 from fastmcp.exceptions import ToolError
 
@@ -84,7 +84,7 @@ def register_tools(mcp: FastMCP) -> None:
             node_definitions = await client.get("/simplified_node_definitions")
             # See DEVELOPMENT.md "Object-typed return values" for why this is a dict, not a model instance.
             return [SuperSimplifiedNodeDefinitionResponse(**nd).model_dump(exclude_unset=True) for nd in node_definitions]
-        except httpx.HTTPStatusError as e:
+        except httpx2.HTTPStatusError as e:
             raise sanitize_http_error(e) from e
         except Exception as e:
             logger.exception("Error getting CML node definitions")
@@ -109,7 +109,7 @@ def register_tools(mcp: FastMCP) -> None:
         client = get_cml_client_dep()
         try:
             return await get_node_def_details(definition_id, client)
-        except httpx.HTTPStatusError as e:
+        except httpx2.HTTPStatusError as e:
             raise sanitize_http_error(e) from e
         except Exception as e:
             logger.exception("Error getting node definition detail for %s", definition_id)
