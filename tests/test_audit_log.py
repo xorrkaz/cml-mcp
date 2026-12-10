@@ -147,3 +147,27 @@ def test_client_supplied_values_cannot_forge_fields_or_lines(caplog):
     (record,) = [r for r in caplog.records if r.message.startswith("AUDIT")]
     assert "\n" not in record.message and record.message.count(" outcome=") == 1 and record.message.count(" request_id=") == 1
     assert max(len(w) for w in record.message.split()) <= MAX_VALUE_LENGTH + len("resource=")
+
+
+def test_tool_call_counter_uses_only_low_cardinality_labels(monkeypatch):
+    import pytest
+
+    pytest.importorskip("opentelemetry.sdk")
+    from opentelemetry.sdk.metrics import MeterProvider
+    from opentelemetry.sdk.metrics.export import InMemoryMetricReader
+
+    import cml_mcp.tools.audit as audit_mod
+
+    reader = InMemoryMetricReader()
+    counter = MeterProvider(metric_readers=[reader]).get_meter("test").create_counter("cml_mcp.tool_calls")
+    monkeypatch.setattr(audit_mod, "_tool_calls_counter", lambda: counter)
+
+    token = deps._request_user_hash.set("someuserhash")
+    try:
+        audit_mod.audit("success", tool="get_cml_labs", resource="lab-1")
+        audit_mod.audit("denied", tool="made_up_by_client", resource="lab-2", reason="acl", known_tool=False)
+    finally:
+        deps._request_user_hash.reset(token)
+    points = reader.get_metrics_data().resource_metrics[0].scope_metrics[0].metrics[0].data.data_points
+    labels = sorted(tuple(sorted(p.attributes.items())) for p in points)
+    assert labels == [(("outcome", "denied"), ("tool", "unknown")), (("outcome", "success"), ("tool", "get_cml_labs"))]

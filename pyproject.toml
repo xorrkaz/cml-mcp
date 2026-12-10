@@ -29,6 +29,7 @@ optional-dependencies = { "pyats" = [
 ], "opentelemetry" = [
     "opentelemetry-distro",
     "opentelemetry-exporter-otlp",
+    "opentelemetry-instrumentation-logging",
 ] }
 
 [project.scripts]
