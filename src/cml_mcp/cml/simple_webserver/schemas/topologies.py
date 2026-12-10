@@ -56,6 +56,7 @@ class TopologySchemaVersion(StrEnum):
     v0_2_2 = "0.2.2"  # CML 2.7
     v0_3_0 = "0.3.0"  # CML 2.8
     v0_3_1 = "0.3.1"  # CML 2.10
+    v0_3_2 = "0.3.2"  # CML 2.11
 
 
 class LabTopology(BaseModel, extra="forbid"):

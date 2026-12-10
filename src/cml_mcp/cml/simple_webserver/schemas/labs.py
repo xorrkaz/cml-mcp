@@ -186,6 +186,8 @@ class Lab(BaseDBModel, extra="forbid"):
     effective_permissions: EffectivePermissions = Field(...)
     autostart: LabAutostartMixin = Field(...)
     node_staging: NodeStagingMixin = Field(...)
+    # Reported by CML 2.11 and later; absent on older controllers.
+    operational: dict | None = Field(default=None, description="Operational lab data, such as disk usage.")
 
 
 class LabResponse(Lab, extra="forbid"):

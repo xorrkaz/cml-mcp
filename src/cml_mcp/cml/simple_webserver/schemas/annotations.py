@@ -150,6 +150,13 @@ AnnotationUuidDescription = "Annotation Unique identifier."
 # explicitly set extra='forbid' to raise ResponseValidationError
 # when data not present in schema is about to be exposed to user
 class TextAnnotationResponse(TextAnnotation, extra="forbid"):
+    # Reported by CML 2.11 and later; absent on older controllers.
+    shadow_enabled: bool | None = Field(default=None, description="Text shadow is enabled.")
+    shadow_color: str | None = Field(default=None, description="Text shadow color.")
+    shadow_distance: int | None = Field(default=None, description="Text shadow distance.")
+    shadow_blur: int | None = Field(default=None, description="Text shadow blur.")
+    shadow_angle: int | None = Field(default=None, description="Text shadow angle in degrees.")
+
     id: UUID4Type = Field(..., description=AnnotationUuidDescription)
 
 

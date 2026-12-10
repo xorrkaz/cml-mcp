@@ -148,7 +148,8 @@ class NodeBaseExtended(NodeBase):
         ge=0,
         le=10000,
     )
-    pyats: PyAtsCredentials = Field(
+    # CML 2.9 returns null when no pyATS credentials are set.
+    pyats: PyAtsCredentials | None = Field(
         default_factory=PyAtsCredentials,
         description="pyATS specific credentials for the node.",
     )
