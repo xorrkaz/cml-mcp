@@ -6,11 +6,12 @@
 
 from pydantic import BaseModel, Field
 
-from simple_common.schemas import LabState, LinkState, NodeState
+from simple_common.schemas.enums import LabState, LinkState, NodeState
+from simple_common.schemas.system_health import SystemHealth
+from simple_common.schemas.types import UUID4Type
 from simple_webserver.schemas.common import (
     EffectivePermissions,
     PinnedComputeID,
-    UUID4Type,
 )
 from simple_webserver.schemas.external_connector import ExternalConnectorMappingResponse
 from simple_webserver.schemas.interfaces import InterfaceResponse
@@ -19,7 +20,7 @@ from simple_webserver.schemas.links import LinkWithConditionConfig
 from simple_webserver.schemas.node_definitions import SimplifiedNodeDefinition
 from simple_webserver.schemas.nodes import NodeOperationalData
 from simple_webserver.schemas.resource_pools import ResourcePoolResponse
-from simple_webserver.schemas.system import SystemHealth, SystemInformation
+from simple_webserver.schemas.system import SystemInformation
 from simple_webserver.schemas.topologies import (
     LabTopologyWithOwner,
     NodeTopology,
@@ -33,11 +34,9 @@ class LabTilesResponse(BaseModel, extra="forbid"):
 
 class UiTopologyNodeResponse(NodeTopology, extra="forbid"):
     state: NodeState
-    compute_id: UUID4Type | None
     pinned_compute_id: PinnedComputeID | None
     interfaces: list[InterfaceResponse] = Field(default_factory=list)
     operational: NodeOperationalData | None
-    resource_pool: UUID4Type | None
 
 
 class UiTopologyLabResponse(LabTopologyWithOwner, extra="forbid"):

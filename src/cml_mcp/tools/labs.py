@@ -36,7 +36,8 @@ from fastmcp import FastMCP
 from fastmcp.exceptions import ToolError
 
 from cml_mcp.border_style import normalize_topology_border_styles, wire_topology_border_styles
-from cml_mcp.cml.simple_webserver.schemas.common import UUID4_REG, UserName, UUID4Type
+from cml_mcp.cml.simple_common.schemas.types import UUID4_REG, UUID4Type
+from cml_mcp.cml.simple_webserver.schemas.common import UserName
 from cml_mcp.cml.simple_webserver.schemas.labs import Lab, LabAssociations, LabNotes, LabRequest, LabTitle
 from cml_mcp.cml.simple_webserver.schemas.topologies import Topology
 from cml_mcp.cml_client import CMLClient

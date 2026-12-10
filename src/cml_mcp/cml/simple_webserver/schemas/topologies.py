@@ -6,15 +6,12 @@
 from enum import StrEnum
 from typing import Annotated
 
-from fastapi import Body
 from pydantic import BaseModel, Field
 
+from simple_common.schemas.types import MultiLineStr, OneLineStr, UUID4Type
 from simple_webserver.schemas.annotations import AnnotationResponse, AnnotationUpdate
 from simple_webserver.schemas.common import (
     MACAddress,
-    MultiLineStr,
-    OneLineStr,
-    UUID4Type,
 )
 from simple_webserver.schemas.interfaces import (
     InterfaceLabel,
@@ -110,14 +107,6 @@ class Topology(BaseModel, extra="forbid"):
     lab: LabTopology = Field(...)
     annotations: list[AnnotationUpdate] = Field(default_factory=list)
     smart_annotations: list[SmartAnnotationBase] = Field(default_factory=list)
-
-
-ImportTopologyBody = Annotated[
-    Topology,
-    Body(
-        description="This request body is a JSON object that describes a single topology."
-    ),
-]
 
 
 class ImportTopologyResponse(BaseModel, extra="forbid"):

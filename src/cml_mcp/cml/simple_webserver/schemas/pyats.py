@@ -7,15 +7,14 @@ from typing import Literal
 
 from pydantic import BaseModel, Field
 
+from simple_common.schemas.types import OneLineStr, UUID4Type
 from simple_webserver.schemas.common import (
     DeviceNature,
     IPAddress,
-    OneLineStr,
     PyAtsCredentials,
     PyAtsOs,
     PyAtsToken,
     StringDict,
-    UUID4Type,
 )
 from simple_webserver.schemas.interfaces import InterfaceLabel
 from simple_webserver.schemas.nodes import NodeLabel

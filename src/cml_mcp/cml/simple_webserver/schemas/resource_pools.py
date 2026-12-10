@@ -3,17 +3,18 @@
 # Copyright (c) 2019-2026, Cisco Systems, Inc.
 # All rights reserved.
 #
-from typing import Annotated
+from typing import Annotated, Literal
 
 from fastapi import Body
-from pydantic import BaseModel, Field, conlist
+from pydantic import BaseModel, Field
 
+from simple_common.schemas.api_versioning import CMLVersion
+from simple_common.schemas.types import UUID4Type
 from simple_webserver.schemas.common import (
     GenericDescription,
     Label,
     NullableGenericDescription,
     UUID4ArrayType,
-    UUID4Type,
 )
 from simple_webserver.schemas.external_connector import ExternalConnectorDeviceName
 
@@ -41,19 +42,22 @@ class ResourcePoolBaseData(BaseModel):
         le=32768,
         description="(Not enforced) Amount of disk space (GB) allowed or used.",
     )
-    external_connectors: (
-        conlist(ExternalConnectorDeviceName, min_length=0, max_length=128) | None
-    ) = Field(
+    external_connectors: list[ExternalConnectorDeviceName] | None = Field(
         default=None,
         description="List of external connector interface names allowed or used.",
         examples=[ExternalConnectorDeviceName("bridge0")],
+        min_length=0,
+        max_length=128,
     )
 
 
 class ResourcePoolBase(ResourcePoolBaseData):
     """Resource pool base."""
 
-    label: ResourcePoolLabel = Field(default=None)
+    label: ResourcePoolLabel = Field(
+        ...,
+        json_schema_extra=CMLVersion.V2_11.changed("Label now required"),
+    )
     description: NullableGenericDescription = Field(
         default=None, description="Free-form textual description of the resource pool."
     )
@@ -69,28 +73,81 @@ class ResourcePoolBase(ResourcePoolBaseData):
 class ResourcePoolUpdate(ResourcePoolBase, extra="forbid"):
     """Resource pool updatable attributes."""
 
-    pass
-
-
-class ResourcePoolTemplateCreate(ResourcePoolBase, extra="forbid"):
-    """Resource pool template create attributes."""
-
-    label: ResourcePoolLabel = Field(...)
-    users: UUID4ArrayType = Field(
-        default=None, description="List of user IDs assigned to the created pool."
+    label: ResourcePoolLabel = Field(
+        default=None,
+        json_schema_extra=CMLVersion.V2_11.changed("Label now optional in update"),
     )
 
 
-class ResourcePoolCreate(ResourcePoolTemplateCreate, extra="forbid"):
-    """Resource pool create attributes."""
+class ResourcePoolTemplateCreate(
+    ResourcePoolBase,
+    extra="forbid",
+    json_schema_extra=CMLVersion.V2_11.changed(
+        "Create body now supports template/shared/per-user variants"
+    ),
+):
+    """Resource pool template create attributes."""
 
-    shared: bool = Field(
+    template: None = Field(
         default=None,
-        description="If set to `false`, a list of pools will be created (pool per user)",
+        description="Set to `null` to create a new template pool.",
+    )
+    shared: bool = Field(
+        default=True,
+        description=(
+            "When set to `false` and `users` are supplied, creates a template and a pool per user."
+        ),
+    )
+    users: UUID4ArrayType = Field(
+        default=None,
+        description="List of user IDs for which individual pools are created "
+        "when `shared` is `false`.",
+    )
+
+
+# single shared pool (shared=true, template required, users optional),
+class ResourcePoolCreate(
+    ResourcePoolBase,
+    extra="forbid",
+    json_schema_extra=CMLVersion.V2_11.changed(
+        "Create body now supports template/shared/per-user variants"
+    ),
+):
+    """Shared resource pool create attributes."""
+
+    template: UUID4Type = Field(
+        ...,
+        description="Parent template pool providing defaults to this pool.",
+    )
+    shared: Literal[True] = Field(
+        default=True,
+        description="Creates a single shared pool.",
+    )
+    users: UUID4ArrayType = Field(
+        default=None,
+        description="List of user IDs assigned to the created pool.",
+    )
+
+
+# pool-per-user batch (shared=false, users required, template optional).
+class ResourcePoolPerUserCreate(
+    ResourcePoolBase,
+    extra="forbid",
+    json_schema_extra=CMLVersion.V2_11.introduced(),
+):
+    """Per-user resource pools create attributes."""
+
+    shared: Literal[False] = Field(
+        ...,
+        description="Creates a list of pools (pool per supplied user).",
     )
     template: UUID4Type | None = Field(
         default=None,
-        description="Parent template pool providing defaults to this pool.",
+        description="Parent template pool providing defaults to created pools.",
+    )
+    users: UUID4ArrayType = Field(
+        ...,
+        description="List of user IDs for which individual pools are created.",
     )
 
 
@@ -161,15 +218,22 @@ class ResourcePoolUsage(BaseModel, extra="forbid"):
 
 
 ResourcePoolCreateBody = Annotated[
-    ResourcePoolTemplateCreate | ResourcePoolCreate,
-    Body(description="A JSON object with a resource pool's initial properties."),
-]
-
-ResourcePoolUpdateBody = Annotated[
-    ResourcePoolUpdate,
-    Body(description="A JSON object with a resource pool's updatable properties."),
+    ResourcePoolPerUserCreate | ResourcePoolCreate | ResourcePoolTemplateCreate,
+    Body(
+        description=(
+            "A JSON object describing one of the supported create operations: "
+            "template create, shared pool create, or per-user pools create."
+        )
+    ),
 ]
 
 ResourcePoolResponse = ResourcePool | ResourcePoolAdmin
 
-ResourcePoolTemplateResponse = ResourcePoolTemplate | ResourcePoolTemplateAdmin
+ResourcePoolOrTemplateResponse = (
+    ResourcePoolResponse | ResourcePoolTemplate | ResourcePoolTemplateAdmin
+)
+
+ResourcePoolsPostResponse = (
+    ResourcePoolOrTemplateResponse | list[ResourcePoolOrTemplateResponse]
+)
+ResourcePoolsGetResponse = list[UUID4Type] | list[ResourcePoolOrTemplateResponse]

@@ -4,14 +4,15 @@
 # All rights reserved.
 #
 from datetime import datetime
+from enum import StrEnum
 from typing import Annotated
 
-from fastapi import Body
 from pydantic import BaseModel, Field
 
-from simple_common.schemas import LabEventElementType, LabEventType
+from simple_common.schemas.api_versioning import CMLVersion
+from simple_common.schemas.enums import LabEventElementType, LabEventType
+from simple_common.schemas.types import MultiLineStr, OneLineStr, UUID4Type
 from simple_webserver.schemas.annotations import AnnotationResponse
-from simple_webserver.schemas.api_versioning import CMLVersion
 from simple_webserver.schemas.common import (
     BaseDBModel,
     EffectivePermissions,
@@ -19,18 +20,16 @@ from simple_webserver.schemas.common import (
     InterfaceStateModel,
     LabStateModel,
     LinkStateModel,
-    MultiLineStr,
     NodeStateModel,
-    OneLineStr,
     Permissions,
     UserFullName,
     UserName,
-    UUID4Type,
 )
 from simple_webserver.schemas.links import LinkResponse, SimplifiedLinkResponse
 from simple_webserver.schemas.nodes import (
     AllocatedCpus,
     CpuLimit,
+    NodeLabel,
     NodeResponse,
     Ram,
     SimplifiedNodeResponse,
@@ -47,10 +46,12 @@ LabTitle = Annotated[
     ),
 ]
 
+LAB_NOTES_MAX_LENGTH = 65536
+
 LabNotes = Annotated[
     MultiLineStr,
     Field(
-        max_length=32768,
+        max_length=LAB_NOTES_MAX_LENGTH,
         description="Additional, textual free-form Lab notes.",
         examples=["Find why this topology does not perform as expected!"],
     ),
@@ -80,6 +81,8 @@ class LabUserAssociation(BaseModel, extra="forbid"):
 
 
 class LabAssociations(BaseModel, extra="forbid"):
+    """Object with group and users associations for a lab to be configured."""
+
     groups: list[LabGroupAssociation] = Field(
         default=None, description="Array of group associations."
     )
@@ -87,11 +90,6 @@ class LabAssociations(BaseModel, extra="forbid"):
         default=None, description="Array of user associations."
     )
 
-
-LabAssociationsBody = Annotated[
-    LabAssociations,
-    Body(description="Associations for a lab to be configured."),
-]
 
 LabOwner = Annotated[UUID4Type, Field(description="ID of the lab owner.")]
 
@@ -147,7 +145,7 @@ NodeStagingMixin = Annotated[
 
 
 class LabRequest(BaseModel, extra="forbid"):
-    """Lab metadata."""
+    """The lab's data."""
 
     title: LabTitle = Field(default=None)
     owner: LabOwner = Field(default=None)
@@ -158,6 +156,19 @@ class LabRequest(BaseModel, extra="forbid"):
     )
     autostart: LabAutostartMixin = Field(...)
     node_staging: NodeStagingMixin = Field(...)
+
+
+class LabOperationalData(BaseModel, extra="forbid"):
+    """Operational data about a deployed lab."""
+
+    disk_usage: int | None = Field(
+        default=None,
+        description=(
+            "Total actual on-disk usage of the lab's node images in kibibytes, "
+            "or null if the lab is not deployed or no statistics are available yet."
+        ),
+        json_schema_extra=CMLVersion.V2_11.introduced(),
+    )
 
 
 # TODO: merge into LabResponse (requires changes to the MCP repo)
@@ -183,20 +194,20 @@ class Lab(BaseDBModel, extra="forbid"):
     )
     # Needed for CML 2.9
     groups: list | None = Field(default=None, description="*DEPRECATED* List of groups associated with the lab.")
+    operational: LabOperationalData | None = Field(
+        default=None,
+        description="Additional operational data associated with the lab.",
+        json_schema_extra=CMLVersion.V2_11.introduced(),
+    )
     effective_permissions: EffectivePermissions = Field(...)
     autostart: LabAutostartMixin = Field(...)
     node_staging: NodeStagingMixin = Field(...)
-    # Reported by CML 2.11 and later; absent on older controllers.
-    operational: dict | None = Field(default=None, description="Operational lab data, such as disk usage.")
 
 
 class LabResponse(Lab, extra="forbid"):
     """The response body is a JSON lab object."""
 
     pass
-
-
-LabBody = Annotated[LabRequest, Body(description="The lab's data.")]
 
 
 class LabElementStateResponse(BaseModel, extra="forbid"):
@@ -229,7 +240,7 @@ class NodeTimes(BaseModel, extra="forbid"):
 class NodeStats(NodeTimes, extra="forbid"):
     cpu_usage: float = Field(default=0.0, description="CPU usage in percent.")
     ram_usage: float = Field(default=0.0, description="RAM usage in percent.")
-    disk_usage: int = Field(default=0, description="Disk usage in MB.")
+    disk_usage: int = Field(default=0, description="Disk usage in KiB.")
     block0_wr_bytes: int = Field(default=0, description="Number of bytes written.")
     block0_rd_bytes: int = Field(default=0, description="Number of bytes read.")
     cpu_limit: CpuLimit = Field(default=None)
@@ -240,6 +251,31 @@ class NodeStats(NodeTimes, extra="forbid"):
 class LabSimulationStatsResponse(BaseModel, extra="forbid"):
     links: dict[UUID4Type, LinkStats] = Field(default_factory=dict)
     nodes: dict[UUID4Type, NodeStats | NodeTimes] = Field(default_factory=dict)
+
+
+class NodeBootstrapResult(StrEnum):
+    GENERATED = "generated"
+    SKIPPED = "skipped"
+    FAILED = "failed"
+
+
+class BootstrapLabNodeResult(BaseModel, extra="forbid"):
+    id: UUID4Type = Field(..., description="ID of the node.")
+    label: NodeLabel = Field(..., description="Label of the node.")
+    result: NodeBootstrapResult = Field(
+        ...,
+        description="Result of the bootstrap attempt for the node.",
+    )
+    reason: MultiLineStr | None = Field(
+        default=None,
+        description="Optional explanation for skipped or failed nodes.",
+    )
+
+
+BootstrapLabResults = Annotated[
+    list[BootstrapLabNodeResult],
+    Field(description="Per-node bootstrap results for the lab."),
+]
 
 
 class LabEventResponse(BaseModel, extra="forbid"):

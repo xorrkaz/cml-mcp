@@ -5,15 +5,14 @@
 #
 from typing import Annotated, Literal
 
-from fastapi import Body
 from pydantic import BaseModel, Field
 
+from simple_common.schemas.types import UUID4Type
 from simple_webserver.schemas.common import (
     Label,
     LinkStateModel,
     LinuxInterfaceName,
     MACAddress,
-    UUID4Type,
 )
 
 InterfaceLabel = Annotated[Label, Field(..., description="An interface label.")]
@@ -25,30 +24,22 @@ InterfaceType = Annotated[
 
 
 class InterfaceCreate(BaseModel, extra="forbid"):
+    """
+    A JSON object that specifies a request to create an interface on a node.
+    If the slot is omitted, the request indicates the *first* unused slot on the node.
+    If the slot is specified, the request indicates *all unallocated* slots up to
+    and including that slot.
+    """
+
     node: UUID4Type = Field(...)
     slot: InterfaceSlot = Field(default=None)
     mac_address: MACAddress = Field(default=None)
 
 
 class InterfaceUpdate(BaseModel, extra="forbid"):
+    """Object with an interface's updatable properties."""
+
     mac_address: MACAddress = Field(default=None)
-
-
-InterfaceCreateBody = Annotated[
-    InterfaceCreate,
-    Body(
-        description="A JSON object that specifies a request to create an interface "
-        "on a node. If the slot is omitted, the request indicates "
-        "the *first* unused slot on the node. If the slot is specified, "
-        "the request indicates *all unallocated* slots up to and including "
-        "that slot."
-    ),
-]
-
-InterfaceUpdateBody = Annotated[
-    InterfaceUpdate,
-    Body(description="A JSON object with an interface's updatable properties."),
-]
 
 
 # responses

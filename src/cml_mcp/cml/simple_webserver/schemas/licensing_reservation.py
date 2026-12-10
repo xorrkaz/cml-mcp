@@ -8,7 +8,7 @@ from typing import Annotated
 from fastapi import Body
 from pydantic import Field
 
-from simple_webserver.schemas.common import OneLineStr
+from simple_common.schemas.types import OneLineStr
 
 LicensingReservationModeBodyParameter = Annotated[
     bool, Body(description="The license reservation feature status.")

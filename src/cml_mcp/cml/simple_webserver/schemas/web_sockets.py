@@ -8,7 +8,7 @@ from typing import Literal
 
 from pydantic import BaseModel, Field
 
-from simple_webserver.schemas.common import UUID4Type
+from simple_common.schemas.types import UUID4Type
 
 LAB_FILTER_NONE = ""
 

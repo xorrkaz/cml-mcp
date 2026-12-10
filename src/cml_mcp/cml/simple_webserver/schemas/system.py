@@ -10,19 +10,16 @@ from typing import Annotated
 from fastapi import Body
 from pydantic import BaseModel, Field
 
-from simple_common.schemas import ComputeState
+from simple_common.schemas.enums import ComputeState
+from simple_common.schemas.types import MultiLineStr, OneLineStr, Timeout, UUID4Type
 from simple_webserver.schemas.common import (
     DefinitionID,
     Hostname,
     IPNetwork,
     Label,
     MACAddress,
-    MultiLineStr,
-    OneLineStr,
     TagArray,
-    Timeout,
     UUID4ArrayType,
-    UUID4Type,
 )
 from simple_webserver.schemas.external_connector import ExternalConnectorDeviceName
 
@@ -68,9 +65,7 @@ class ExternalConnectorConfig(ExternalConnectorBase):
 
 
 class ExternalConnectorUpdate(ExternalConnectorConfig, extra="forbid"):
-    """
-    Update properties of external connector target device (bridge).
-    """
+    """Object with configuration of an external connector target device (bridge)."""
 
     pass
 
@@ -118,7 +113,8 @@ class ExternalConnector(ExternalConnectorConfig, extra="forbid"):
     label: ExternalConnectorLabel = Field(...)
     device_name: ExternalConnectorDeviceName = Field(
         default=None,
-        description="The (bridge) interface name on the controller host used for outbound traffic.",
+        description="The (bridge) interface name on the controller host "
+        "used for outbound traffic.",
     )
     allowed: bool = Field(
         default=None,
@@ -145,6 +141,8 @@ class ExternalConnector(ExternalConnectorConfig, extra="forbid"):
 
 
 class ExternalConnectorsSync(BaseModel):
+    """Object with parameters for external connector sync."""
+
     push_configured_state: bool = Field(
         default=True,
         description="""
@@ -172,7 +170,7 @@ ComputeStateField = Annotated[
 
 
 class ComputeHostConfig(BaseModel, extra="forbid"):
-    """Compute host configurable attributes."""
+    """Compute host configurable attributes"""
 
     admission_state: ComputeStateField
 
@@ -368,7 +366,7 @@ class MaintenanceModeBase(BaseModel):
 
 class MaintenanceModeUpdate(MaintenanceModeBase, extra="forbid"):
     """
-    Maintenance mode configuration options.
+    Object describing the desired state of the maintenance mode.
     """
 
     pass

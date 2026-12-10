@@ -8,7 +8,8 @@ from typing import Annotated
 from fastapi import Body
 from pydantic import BaseModel, Field
 
-from simple_webserver.schemas.common import OneLineStr, Tag, TagArray
+from simple_common.schemas.types import OneLineStr
+from simple_webserver.schemas.common import Tag, TagArray
 
 ExternalConnectorDeviceName = Annotated[
     OneLineStr,

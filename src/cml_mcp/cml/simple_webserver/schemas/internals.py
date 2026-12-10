@@ -7,9 +7,10 @@
 
 from typing import Annotated
 
-from pydantic import BaseModel, Field, conlist
+from pydantic import BaseModel, Field
 
-from simple_webserver.schemas.common import Hostname, IPAddress, OneLineStr, UUID4Type
+from simple_common.schemas.types import OneLineStr, UUID4Type
+from simple_webserver.schemas.common import Hostname, IPAddress
 from simple_webserver.schemas.keys import ConsoleKeysResponse, VNCKeysResponse
 
 HostPubKey = Annotated[
@@ -25,7 +26,9 @@ class ComputeHostInternal(BaseModel, extra="forbid"):
     hostname: Hostname = Field(...)
     is_simulator: bool = Field(...)
     is_connector: bool = Field(...)
-    sshd_host_keys: conlist(HostPubKey, min_length=0, max_length=5) = None
+    sshd_host_keys: list[HostPubKey] | None = Field(
+        default=None, min_length=0, max_length=5
+    )
 
 
 ComputeHostBody = Annotated[

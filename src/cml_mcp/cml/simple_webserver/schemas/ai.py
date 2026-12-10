@@ -5,7 +5,8 @@
 #
 from pydantic import BaseModel, Field
 
-from simple_webserver.schemas.common import OneLineStr, StringDict
+from simple_common.schemas.types import OneLineStr
+from simple_webserver.schemas.common import StringDict
 
 
 class MCPServerConfiguration(BaseModel, extra="forbid"):

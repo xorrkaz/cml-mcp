@@ -10,34 +10,24 @@ from typing import Annotated
 from pydantic import (
     AfterValidator,
     BaseModel,
+    BeforeValidator,
     Field,
     RootModel,
     field_serializer,
 )
 
-from simple_common.constants import DEFAULT_LOGIN_TIMEOUT
-from simple_common.schemas import (
+from simple_common.schemas.enums import (
+    BorderStyle,
     DefaultPermissions,
     InterfaceState,
     LabState,
     LinkState,
     NodeState,
+    migrate_legacy_border_style,
 )
-
-
-def reject_newlines(v: str) -> str:
-    if "\n" in v or "\r" in v:
-        raise ValueError("String must not contain newline characters")
-    return v
-
-
-OneLineStr = Annotated[str, AfterValidator(reject_newlines)]
-
-MultiLineStr = Annotated[str, Field()]
-
+from simple_common.schemas.types import MultiLineStr, OneLineStr, UUID4Type
 
 LINT_REG = r"[\da-z-]{1,15}"
-UUID4_REG = r"^[\da-f]{8}-[\da-f]{4}-4[\da-f]{3}-[89ab][\da-f]{3}-[\da-f]{12}$"
 
 IPV4_REG = r"(\d{1,3}.){3}\d{1,3}"
 IPV6_REG = r"[\da-fA-F:]{3,39}" + f"(%{LINT_REG})?"
@@ -65,23 +55,6 @@ FilePath = Annotated[
         pattern=r"^[^.!@#%^&*();$\n\r\t/\\][^!@#%^&*();$\n\r\t/\\]{0,254}$",
     ),
 ]
-
-# Create a custom annotated string for UUID4 as using UUID4 from Pydantic
-# causes issues with SQLAlchemy. We need to wrap fields with str(lab_id)
-# because passing the UUID4 class directly does not work.
-# A UUID-4 has five groups of lowercase hexadecimal characters, the first has 8 chars,
-# the second 4 chars, the third 4 chars, the fourth 4 chars, the fifth 12 chars.
-# However, to make it a valid UUID4 the third group (the one in the middle)
-# must start with a 4 and the fourth group must start with 8, 9, a or b.
-UUID4Type = Annotated[
-    OneLineStr,
-    Field(
-        description="A UUID4",
-        examples=["90f84e38-a71c-4d57-8d90-00fa8a197385"],
-        pattern=UUID4_REG,
-    ),
-]
-
 
 UUID4ArrayType = Annotated[
     list[UUID4Type],
@@ -143,7 +116,7 @@ IPAddress = Annotated[
     Field(
         pattern=IP_REG,
         description="An IPv4 or IPv6 host address.",
-        examples=["192.168.127.12", "::1/128"],
+        examples=["192.168.127.12", "::1/128"],  # NOSONAR
     ),
 ]
 
@@ -222,10 +195,29 @@ EffectivePermissions = Annotated[
 ]
 
 
-class BorderStyle(StrEnum):
-    SOLID = ""
-    DOTTED = "2,2"
-    DASHED = "4,2"
+def normalize_border_style(value: str) -> BorderStyle:
+    return BorderStyle(value)
+
+
+def canonical_border_style(value: str) -> str:
+    return normalize_border_style(value).value
+
+
+BORDER_STYLE_CHANGED = (
+    'Values are "solid", "dotted", and "dashed" (replacing "", "2,2", and "4,2").'
+)
+
+
+def _coerce_border_style(value: str | BorderStyle) -> BorderStyle:
+    if isinstance(value, BorderStyle):
+        return value
+    return normalize_border_style(migrate_legacy_border_style(value))
+
+
+BorderStyleField = Annotated[
+    BorderStyle,
+    BeforeValidator(_coerce_border_style),
+]
 
 
 COLOR_EXAMPLES = ["#FF00FF", "rgba(255, 0, 0, 0.5)", "lightgoldenrodyellow"]
@@ -398,18 +390,6 @@ class PyAtsCredentials(BaseModel, extra="forbid"):
     username: PyAtsUsername
     password: PyAtsPassword
     enable_password: PyAtsPassword
-
-
-Timeout = Annotated[
-    int,
-    Field(
-        default=DEFAULT_LOGIN_TIMEOUT,
-        description="Timeout in seconds for authentication requests (default 10).",
-        ge=1,
-        le=60,
-        examples=[30],
-    ),
-]
 
 
 class StringDict(RootModel[dict[str, MultiLineStr]]):

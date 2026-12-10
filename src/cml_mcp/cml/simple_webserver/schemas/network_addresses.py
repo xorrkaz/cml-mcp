@@ -7,12 +7,12 @@ from typing import Annotated
 
 from pydantic import BaseModel, Field
 
+from simple_common.schemas.types import UUID4Type
 from simple_webserver.schemas.common import (
     IPv4Address,
     IPv6Address,
     Label,
     MACAddress,
-    UUID4Type,
 )
 from simple_webserver.schemas.nodes import NodeId, NodeLabel
 

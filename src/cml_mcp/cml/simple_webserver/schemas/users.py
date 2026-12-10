@@ -8,17 +8,17 @@ from typing import Annotated
 from fastapi import Body
 from pydantic import BaseModel, Field, field_validator
 
-from simple_common.schemas import AuthSource, OptInStatus
+from simple_common.schemas.api_versioning import CMLVersion
+from simple_common.schemas.enums import AuthSource, OptInStatus
+from simple_common.schemas.types import OneLineStr, UUID4Type
 from simple_webserver.schemas.common import (
     BaseDBModel,
     DirectoryDn,
     GenericDescription,
-    OneLineStr,
     Password,
     UserFullName,
     UserName,
     UUID4ArrayType,
-    UUID4Type,
 )
 from simple_webserver.schemas.labs import LabUserAssociation
 
@@ -116,20 +116,16 @@ class UserBase(BaseModel):
 
 
 class UserUpdate(UserBase, extra="forbid"):
+    """The user's data."""
+
     password: PasswordChange = Field(default=None)
     pubkey: SshPubkey = Field(default=None)
-
-
-UserUpdateBody = Annotated[UserUpdate, Body(description="The user's data.")]
 
 
 class UserCreate(UserBase, extra="forbid"):
     username: UserName = Field(...)
     password: NewPassword = Field(...)
     pubkey: SshPubkey = Field(default=None)
-
-
-UserCreateBody = Annotated[UserCreate, Body(...)]
 
 
 class UserResponse(BaseDBModel, UserBase, extra="forbid"):
@@ -193,10 +189,12 @@ class UserResponse(BaseDBModel, UserBase, extra="forbid"):
     auth_source: AuthSource = Field(
         default=AuthSource.LOCAL,
         description="Source used to authenticate this user account.",
+        json_schema_extra=CMLVersion.V2_11.introduced(),
     )
     last_login: OneLineStr | None = Field(
         default=None,
         description="Timestamp of the user's last successful login.",
+        json_schema_extra=CMLVersion.V2_11.introduced(),
     )
 
 

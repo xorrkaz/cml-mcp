@@ -7,14 +7,14 @@ from datetime import datetime
 from typing import Annotated
 
 from fastapi import Body
-from pydantic import BaseModel, Field, conlist
+from pydantic import BaseModel, Field
 
+from simple_common.schemas.types import OneLineStr
 from simple_webserver.schemas.common import (
     DOMAIN_REG,
     HTTP_URL_REG,
     GenericDescription,
     Hostname,
-    OneLineStr,
 )
 
 
@@ -78,6 +78,31 @@ class LicensingTransportProxy(BaseModel, extra="forbid"):
     )
     port: int | None = Field(
         ...,
+        description="Port of the HTTP proxy server.",
+        ge=1,
+        le=65535,
+        examples=[80],
+    )
+
+
+# I am not sure if this is a good idea, but it will show us in the future
+# that these classes are related and that the patch is a subset of the full configuration.
+# just all fields overwritten to optional and default None,
+# so user can do PATCH (provide only the fields they want to update)
+class LicensingTransportProxyPatch(LicensingTransportProxy, extra="forbid"):
+    """Partial HTTP Proxy update payload for Smart Licensing transport."""
+
+    server: OneLineStr | None = Field(
+        default=None,
+        description="Domain name of the HTTP proxy server.",
+        examples=["lab-proxy.example.com"],
+        pattern=rf"^({DOMAIN_REG})$",
+        min_length=1,
+        max_length=256,
+    )
+
+    port: int | None = Field(
+        default=None,
         description="Port of the HTTP proxy server.",
         ge=1,
         le=65535,
@@ -187,8 +212,26 @@ class LicensingTransportBase(BaseModel):
     )
 
 
+# TODO: remove when dropping /licensing/transport
 class LicensingTransport(LicensingTransportBase, extra="forbid"):
     pass
+
+
+# same commend as for LicensingTransportProxyPatch
+class LicensingTransportPatch(LicensingTransportBase, extra="forbid"):
+    """Partial update payload for Smart Licensing transport."""
+
+    proxy: LicensingTransportProxyPatch | None = Field(default=None)
+    ssms: OneLineStr | None = Field(
+        default=None,
+        description="The URL.",
+        pattern=HTTP_URL_REG,
+        min_length=1,
+        max_length=256,
+        examples=[
+            "https://ssms-satellite.example.com:8443/Transportgateway/services/DeviceRequestHandler"
+        ],
+    )
 
 
 class LicensingTransportResponse(LicensingTransportBase, extra="forbid"):
@@ -221,8 +264,12 @@ class LicensingFeatureCount(LicensingFeatureIdMixIn, extra="forbid"):
 
 
 LicensingFeatureCounts = Annotated[
-    conlist(LicensingFeatureCount, min_length=1, max_length=2),
-    Field(description="List of individual feature explicit counts."),
+    list[LicensingFeatureCount],
+    Field(
+        description="List of individual feature explicit counts.",
+        min_length=1,
+        max_length=2,
+    ),
 ]
 
 
@@ -235,6 +282,3 @@ class LicensingRegistration(BaseModel, extra="forbid"):
     reregister: bool = Field(
         default=False, description="Request reregistration from the current SSMS."
     )
-
-
-LicensingRegistrationBody = Annotated[LicensingRegistration, Body(...)]

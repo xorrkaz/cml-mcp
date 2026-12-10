@@ -5,17 +5,22 @@
 #
 from typing import Annotated, Literal
 
-from fastapi import Body
 from pydantic import BaseModel, Field
 
-from simple_webserver.schemas.common import Label, LabStateModel, UUID4Type
+from simple_common.schemas.api_versioning import CMLVersion
+from simple_common.schemas.types import UUID4Type
+from simple_webserver.schemas.common import Label, LabStateModel
 
 LinkLabel = Annotated[Label, Field(..., description="A link label.")]
 
 
 class LinkCreate(BaseModel, extra="forbid"):
+    """Object that indicates the source and destination interfaces of the link to be created."""
+
     src_int: UUID4Type = Field(...)
     dst_int: UUID4Type = Field(...)
+    # CML 2.11 and later; omitted (not sent) when unset so older controllers still accept the request.
+    activate_interfaces: bool | None = Field(default=None, description="Start both endpoint interfaces when creating the link.")
 
 
 class LinkConnectionInfo(BaseModel, extra="forbid"):
@@ -117,14 +122,6 @@ class ConditionResponse(LinkCondition, extra="forbid"):
         description="Applied operational data associated with the link conditioning.",
     )
 
-
-LinkCreateBody = Annotated[
-    LinkCreate,
-    Body(
-        description="The body is a JSON object that indicates the source "
-        "and destination interfaces of the link to be created."
-    ),
-]
 
 MixedLinkResponse = Annotated[
     LinkResponse | SimplifiedLinkResponse,
