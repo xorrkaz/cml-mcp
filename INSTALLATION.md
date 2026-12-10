@@ -695,6 +695,13 @@ If credentials appear corrupted, you are likely hitting the Cursor / Windows Cla
 
 Both variables are required together. If you didn't install the `opentelemetry` extra, tracing is silently skipped and the server starts normally.
 
+Besides traces, the same endpoint receives:
+
+- **Audit logs**: only the `cml-mcp.audit` logger is exported as OTel log records (HTTP mode), each carrying the trace id of its request. Other logs stay local.
+- **A counter**, `cml_mcp.tool_calls`, with the labels `tool` (`unknown` for names the server doesn't have, `-` for requests rejected before authentication) and `outcome` (`success`, `failure` or `denied`). Users and resource ids are deliberately not labels.
+
+Metrics are exported every 60 seconds by default; set `OTEL_METRIC_EXPORT_INTERVAL` (milliseconds) to change that.
+
 ### Try it locally
 
 Don't have a collector handy? Run a lightweight one:

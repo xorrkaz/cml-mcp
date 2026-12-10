@@ -18,6 +18,7 @@
 
 from __future__ import annotations
 
+import functools
 import logging
 import re
 import uuid
@@ -26,9 +27,9 @@ from typing import Any
 from cml_mcp.tools.dependencies import _request_id, _request_user_hash
 
 try:  # FastMCP depends on the OTel API, which is a no-op until an SDK is configured.
-    from opentelemetry import trace
+    from opentelemetry import metrics, trace
 except ImportError:  # pragma: no cover
-    trace = None  # type: ignore[assignment]
+    metrics = trace = None  # type: ignore[assignment]
 
 # The authoritative audit record. Its own logger name lets it be routed and retained separately from debug logs.
 audit_logger = logging.getLogger("cml-mcp.audit")
@@ -64,8 +65,17 @@ def resource_id_from(arguments: dict[str, Any] | None) -> str:
     return next((clean(arguments[k]) for k in RESOURCE_ARGUMENTS if arguments.get(k)), "-")
 
 
-def audit(outcome: str, *, tool: str = "-", resource: str = "-", **extra: str) -> None:
-    """Write one audit line and decorate the active span. Never logs arguments or credentials."""
+@functools.cache
+def _tool_calls_counter():
+    """The cml_mcp.tool_calls counter; a no-op instrument until a MeterProvider is configured."""
+    return metrics.get_meter("cml-mcp").create_counter("cml_mcp.tool_calls", description="Tool calls and rejected requests by outcome")
+
+
+def audit(outcome: str, *, tool: str = "-", resource: str = "-", known_tool: bool = True, **extra: str) -> None:
+    """Write one audit line, count it and decorate the active span. Never logs arguments or credentials.
+
+    known_tool=False (the tool is not registered) keeps client-chosen names out of the metric labels.
+    """
     user = _request_user_hash.get()
     tool, resource = clean(tool), clean(resource)
     extra = {k: clean(v) for k, v in extra.items()}
@@ -75,6 +85,8 @@ def audit(outcome: str, *, tool: str = "-", resource: str = "-", **extra: str) -
     )
     if trace is None:
         return
+    # Only low-cardinality labels: never the user hash or the resource id.
+    _tool_calls_counter().add(1, {"tool": tool if known_tool else "unknown", "outcome": outcome})
     span = trace.get_current_span()
     if not span.is_recording():
         return

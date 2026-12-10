@@ -93,6 +93,42 @@ if os.getenv("ENABLE_OTEL", "false").lower() == "true" and os.getenv("OTEL_EXPOR
     except Exception:
         logger.exception("Failed to initialize OpenTelemetry")
 
+    # Audit records go to the collector as OTel log records (carrying the active trace id) and the tool-call counter as a
+    # metric. Each signal is set up on its own so a failure here never disables tracing.
+    try:
+        from opentelemetry import metrics
+        from opentelemetry.exporter.otlp.proto.grpc.metric_exporter import OTLPMetricExporter
+        from opentelemetry.sdk.metrics import MeterProvider
+        from opentelemetry.sdk.metrics.export import PeriodicExportingMetricReader
+
+        endpoint = f"{os.getenv('OTEL_EXPORTER_OTLP_ENDPOINT')}"
+        metrics.set_meter_provider(MeterProvider(metric_readers=[PeriodicExportingMetricReader(OTLPMetricExporter(endpoint=endpoint))]))
+    except ImportError:
+        logger.warning("OpenTelemetry metrics packages are not installed; the tool-call counter is not exported.")
+    except Exception:
+        logger.exception("Failed to initialize OpenTelemetry metrics")
+    try:
+        try:  # opentelemetry-sdk 1.46 and later
+            from opentelemetry.exporter.otlp.proto.grpc.log_exporter import OTLPLogExporter
+            from opentelemetry.instrumentation.logging.handler import LoggingHandler
+            from opentelemetry.sdk.logs import LoggerProvider
+            from opentelemetry.sdk.logs.export import BatchLogRecordProcessor
+        except ImportError:  # older SDKs ship the handler themselves
+            from opentelemetry.exporter.otlp.proto.grpc._log_exporter import OTLPLogExporter
+            from opentelemetry.sdk._logs import LoggerProvider, LoggingHandler
+            from opentelemetry.sdk._logs.export import BatchLogRecordProcessor
+
+        log_provider = LoggerProvider()
+        log_provider.add_log_record_processor(
+            BatchLogRecordProcessor(OTLPLogExporter(endpoint=f"{os.getenv('OTEL_EXPORTER_OTLP_ENDPOINT')}"))
+        )
+        # Only the audit logger is exported, so debug and error logs stay local.
+        logging.getLogger("cml-mcp.audit").addHandler(LoggingHandler(logger_provider=log_provider))
+    except ImportError:
+        logger.warning("OpenTelemetry logging packages are not installed; audit records are not exported as OTel logs.")
+    except Exception:
+        logger.exception("Failed to initialize OpenTelemetry logs")
+
 from fastmcp import FastMCP  # noqa: E402  # OTel must be configured before importing FastMCP
 
 # Initialize FastMCP server

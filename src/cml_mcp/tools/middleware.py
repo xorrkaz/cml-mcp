@@ -495,26 +495,35 @@ class CustomHttpRequestMiddleware(Middleware):
 
         return filtered_tools
 
+    @staticmethod
+    async def _is_registered_tool(context: MiddlewareContext, tool_name: str) -> bool:
+        """True when the server has a tool of that name; used to keep unknown client-chosen names out of metric labels."""
+        try:
+            return await context.fastmcp_context.fastmcp.get_tool(tool_name) is not None  # type: ignore[union-attr]
+        except Exception:
+            return False
+
     async def on_call_tool(self, context: MiddlewareContext, call_next) -> Any:
         # Import here to avoid circular dependency
         from cml_mcp.tools.dependencies import get_cml_client_dep
 
         tool_name = context.message.name
         resource_id = resource_id_from(getattr(context.message, "arguments", None))
+        known_tool = await CustomHttpRequestMiddleware._is_registered_tool(context, tool_name)
 
         try:
             client = get_cml_client_dep()
         except RuntimeError:
-            audit("denied", tool=tool_name, resource=resource_id, reason="unauthenticated")
+            audit("denied", tool=tool_name, resource=resource_id, reason="unauthenticated", known_tool=known_tool)
             raise ToolError("CML credentials required. Provide X-CML-Server-URL and X-Authorization headers to call tools.")
         if not await CustomHttpRequestMiddleware.check_tool_enabled(tool_name, client):
-            audit("denied", tool=tool_name, resource=resource_id, reason="acl")
+            audit("denied", tool=tool_name, resource=resource_id, reason="acl", known_tool=known_tool)
             raise ToolError(f"Tool '{tool_name}' is disabled by server configuration")
 
         try:
             result = await call_next(context)
         except Exception:
-            audit("failure", tool=tool_name, resource=resource_id)
+            audit("failure", tool=tool_name, resource=resource_id, known_tool=known_tool)
             raise
-        audit("success", tool=tool_name, resource=resource_id)
+        audit("success", tool=tool_name, resource=resource_id, known_tool=known_tool)
         return result

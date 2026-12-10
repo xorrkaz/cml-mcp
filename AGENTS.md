@@ -86,10 +86,11 @@ Each module exposes a `register_tools(mcp)` function called from `server.py`.
 
 ## Observability
 
-FastMCP ships native OpenTelemetry instrumentation (spans for `tools/call`, `resources/read`, `prompts/get`, etc. — see the [FastMCP telemetry docs](https://gofastmcp.com/v3/servers/telemetry)) that is a zero-overhead no-op until an SDK/exporter is configured. `server.py` optionally wires up a minimal OTLP/gRPC exporter itself, gated on both `ENABLE_OTEL=true` and `OTEL_EXPORTER_OTLP_ENDPOINT` being set:
+FastMCP ships native OpenTelemetry instrumentation (spans for `tools/call`, `resources/read`, `prompts/get`, etc. — see the [FastMCP telemetry docs](https://gofastmcp.com/v3/servers/telemetry)) that is a zero-overhead no-op until an SDK/exporter is configured. `server.py` optionally wires up minimal OTLP/gRPC exporters itself (traces, plus metrics and the `cml-mcp.audit` logger as OTel logs), gated on both `ENABLE_OTEL=true` and `OTEL_EXPORTER_OTLP_ENDPOINT` being set:
 
 - The OTel SDK **must** be configured before `from fastmcp import FastMCP` runs, so this block sits above the `FastMCP` import in `server.py` (with `# noqa: E402` on the deferred import) instead of at the top of the file with the other imports.
 - The `opentelemetry.*` imports are wrapped in `try/except ImportError: pass` so the server still runs normally when the optional `cml-mcp[opentelemetry]` extra isn't installed; any other exception during setup is logged (`logger.exception(...)`) but does not prevent startup.
+- Besides traces, the block exports the `cml_mcp.tool_calls{tool,outcome}` counter and attaches an OTel `LoggingHandler` to the `cml-mcp.audit` logger only (audit lines become OTel log records carrying the trace id). Each signal is set up in its own `try` so a failure in one does not disable the others. Never use the user hash or resource id as metric labels. The handler comes from `opentelemetry-instrumentation-logging` with opentelemetry-sdk 1.46+ (older SDKs ship it themselves).
 - This wiring only covers the common OTLP/gRPC case. For other exporters (console, OTLP/HTTP, vendor SDKs) or `opentelemetry-instrument`-based auto-instrumentation, follow FastMCP's [Programmatic Configuration](https://gofastmcp.com/servers/telemetry#programmatic-configuration) guide rather than extending the block in `server.py`.
 - Don't add custom spans inside tool modules unless a specific tool has a genuinely expensive or hard-to-debug sub-step worth isolating — FastMCP's built-in per-tool spans are usually sufficient.
 
@@ -214,4 +215,4 @@ Register the tool by adding (or relying on) the module's `register_tools(mcp)` c
 ## Dependencies
 
 Core: `httpx2`, `fastmcp>=4,<5`, `fastapi`, `pydantic_strict_partial`, `typer`, `virl2_client`  
-Optional: `pyats`, `genie` (install as `cml-mcp[pyats]`); `opentelemetry-distro`, `opentelemetry-exporter-otlp` (install as `cml-mcp[opentelemetry]`)
+Optional: `pyats`, `genie` (install as `cml-mcp[pyats]`); `opentelemetry-distro`, `opentelemetry-exporter-otlp`, `opentelemetry-instrumentation-logging` (install as `cml-mcp[opentelemetry]`)
