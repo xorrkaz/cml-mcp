@@ -27,7 +27,10 @@
 from __future__ import annotations
 
 import asyncio
+import hashlib
+import hmac
 import logging
+import os
 import time
 from asyncio import Lock
 from dataclasses import dataclass, field
@@ -35,6 +38,16 @@ from dataclasses import dataclass, field
 from cml_mcp.cml_client import CMLClient
 
 logger = logging.getLogger("cml-mcp.cache")
+
+
+# Random per process and keyed, so the short digests in logs cannot be brute-forced offline from a guessed username/password.
+# They are comparable within one server run, which is what troubleshooting needs.
+_REDACT_KEY = os.urandom(32)
+
+
+def redact_key(key: str) -> str:
+    """HMAC a cache key for logging; keys embed the raw username and must never appear in logs."""
+    return hmac.new(_REDACT_KEY, key.encode(), hashlib.sha256).hexdigest()[:16]
 
 
 @dataclass
@@ -98,7 +111,7 @@ class ThreadSafeCache:
                 entry.timestamp = time.time()
                 return entry.value
             elif entry:
-                logger.debug("Cache entry for key %s has expired", key)
+                logger.debug("Cache entry for key %s has expired", redact_key(key))
                 del self._cache[key]
                 expired_client = entry.value
         if expired_client:
@@ -176,7 +189,7 @@ class ThreadSafeCache:
         have failed regardless.  CMLClient.check_authentication() handles recovery.
         """
         async with self._lock:
-            logger.debug("Invalidating cache entry for key: %s", key)
+            logger.debug("Invalidating cache entry for key: %s", redact_key(key))
             entry = self._cache.pop(key, None)
         if entry:
             await entry.value.close()

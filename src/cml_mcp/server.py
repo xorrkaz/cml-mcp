@@ -56,7 +56,8 @@ logger.setLevel(loglevel)
 # Configure handler with format that will cascade to all cml-mcp.* loggers
 if not logger.handlers:
     handler = logging.StreamHandler()
-    handler.setFormatter(logging.Formatter("%(asctime)s %(levelname)s %(threadName)s %(name)s: %(message)s"))
+    handler.setFormatter(logging.Formatter("%(asctime)s %(levelname)s %(threadName)s %(name)s [%(request_id)s]: %(message)s"))
+    handler.addFilter(dependencies.RequestIdLogFilter())
     logger.addHandler(handler)
     # Allow propagation to ensure all child loggers (cml-mcp.*) inherit this configuration
     logger.propagate = False  # Don't propagate to root, but children will inherit our handler

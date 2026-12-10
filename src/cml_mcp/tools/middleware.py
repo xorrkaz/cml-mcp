@@ -44,6 +44,8 @@ from pydantic import AnyHttpUrl, TypeAdapter, ValidationError
 
 from cml_mcp.cml_client import CMLClient
 from cml_mcp.settings import settings
+from cml_mcp.tools.audit import audit, new_request_id, resource_id_from
+from cml_mcp.tools.cache import redact_key
 
 logger = logging.getLogger("cml-mcp.middleware")
 
@@ -90,9 +92,11 @@ def _enforce_auth_rate_limit(client_ip: str, username: str | None = None) -> Non
     """Charge a failed or new auth attempt to the per-IP (and per-username) limiter; raise McpError when exhausted."""
     if not _ip_rate_limiter.allow(client_ip):
         logger.warning("Request rejected: rate limit exceeded for client IP %s", client_ip)
+        audit("denied", reason="rate_limited", client_ip=client_ip)
         raise McpError(code=-31006, message="Too many authentication attempts; try again later.")
     if username is not None and not _user_rate_limiter.allow(username):
         logger.warning("Request rejected: authentication rate limit exceeded for a user")
+        audit("denied", reason="rate_limited", client_ip=client_ip)
         raise McpError(code=-31006, message="Too many authentication attempts; try again later.")
 
 
@@ -262,8 +266,14 @@ class CustomHttpRequestMiddleware(Middleware):
             _pyats_password,
             _pyats_username,
             _request_client,
+            _request_id,
+            _request_user_hash,
             cml_client_cache,
         )
+
+        # Correlation id for every log line of this request, including rejections.
+        _request_id.set(new_request_id())
+        _request_user_hash.set("-")
 
         try:
             client_ip = get_http_request().client.host  # type: ignore[union-attr]
@@ -338,6 +348,7 @@ class CustomHttpRequestMiddleware(Middleware):
             else:
                 _enforce_auth_rate_limit(client_ip)
                 logger.warning("Request rejected: missing or invalid X-Authorization header")
+                audit("denied", reason="malformed_auth", client_ip=client_ip)
                 raise McpError(code=-31002, message="Unauthorized: Missing or invalid X-Authorization header")
         else:
             parts = auth_header.split(None, 1)
@@ -345,6 +356,7 @@ class CustomHttpRequestMiddleware(Middleware):
             if len(parts) != 2 or scheme not in ("basic", "bearer"):
                 _enforce_auth_rate_limit(client_ip)
                 logger.warning("Request rejected: malformed X-Authorization header")
+                audit("denied", reason="malformed_auth", client_ip=client_ip)
                 raise McpError(
                     code=-31001, message="Invalid X-Authorization header format. Expected 'Basic <credentials>' or 'Bearer <token>'"
                 )
@@ -356,6 +368,7 @@ class CustomHttpRequestMiddleware(Middleware):
                 if not jwt:
                     _enforce_auth_rate_limit(client_ip)
                     logger.warning("Request rejected: empty Bearer token in X-Authorization header")
+                    audit("denied", reason="malformed_auth", client_ip=client_ip)
                     raise McpError(code=-31001, message="Invalid X-Authorization header: Bearer token must not be empty")
             else:
                 try:
@@ -364,6 +377,7 @@ class CustomHttpRequestMiddleware(Middleware):
                 except Exception:
                     _enforce_auth_rate_limit(client_ip)
                     logger.warning("Request rejected: failed to decode X-Authorization credentials")
+                    audit("denied", reason="malformed_auth", client_ip=client_ip)
                     raise McpError(code=-31002, message="Failed to decode Basic authentication credentials")
                 jwt = None
         pyats_header = headers.get("x-pyats-authorization")
@@ -402,6 +416,8 @@ class CustomHttpRequestMiddleware(Middleware):
         else:
             pwd_hash = hashlib.sha256(password.encode()).hexdigest()
             client_cache_key = f"userpass:{username}:{pwd_hash}:{cache_key_suffix}"
+        log_identifier = redact_key(client_cache_key)
+        _request_user_hash.set(log_identifier)
         request_client = await cml_client_cache.get(client_cache_key)
         if not request_client:
             # Only a cache miss (a real new login) is charged; cached sessions are not throttled.
@@ -418,7 +434,8 @@ class CustomHttpRequestMiddleware(Middleware):
             try:
                 await request_client.login()
             except Exception as e:
-                logger.warning("Authentication failed: %s", e)
+                logger.warning("Authentication failed for %s: %s", log_identifier, e)
+                audit("denied", reason="bad_credentials", client_ip=client_ip)
                 raise McpError(code=-31002, message=f"Unauthorized: {str(e)}")
 
             # Remember the key/suffix this client is cached under so set_cml_jwt can
@@ -448,7 +465,7 @@ class CustomHttpRequestMiddleware(Middleware):
             if request_client.needs_reauth:
                 logger.debug(
                     "Evicting stale cache entry for %s after re-auth failure",
-                    client_cache_key,
+                    log_identifier,
                 )
                 await cml_client_cache.invalidate(client_cache_key)
             raise
@@ -482,11 +499,22 @@ class CustomHttpRequestMiddleware(Middleware):
         # Import here to avoid circular dependency
         from cml_mcp.tools.dependencies import get_cml_client_dep
 
+        tool_name = context.message.name
+        resource_id = resource_id_from(getattr(context.message, "arguments", None))
+
         try:
             client = get_cml_client_dep()
         except RuntimeError:
+            audit("denied", tool=tool_name, resource=resource_id, reason="unauthenticated")
             raise ToolError("CML credentials required. Provide X-CML-Server-URL and X-Authorization headers to call tools.")
-        if not await CustomHttpRequestMiddleware.check_tool_enabled(context.message.name, client):
-            raise ToolError(f"Tool '{context.message.name}' is disabled by server configuration")
+        if not await CustomHttpRequestMiddleware.check_tool_enabled(tool_name, client):
+            audit("denied", tool=tool_name, resource=resource_id, reason="acl")
+            raise ToolError(f"Tool '{tool_name}' is disabled by server configuration")
 
-        return await call_next(context)
+        try:
+            result = await call_next(context)
+        except Exception:
+            audit("failure", tool=tool_name, resource=resource_id)
+            raise
+        audit("success", tool=tool_name, resource=resource_id)
+        return result
