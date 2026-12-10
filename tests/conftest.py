@@ -29,7 +29,7 @@ MOCKS_DIR = Path(__file__).parent / "mocks"
 
 
 class MockHTTPXResponse:
-    """Mock httpx.Response for simulating API responses."""
+    """Mock httpx2.Response for simulating API responses."""
 
     def __init__(self, json_data: Any, status_code: int = 200):
         self._json_data = json_data
@@ -41,7 +41,7 @@ class MockHTTPXResponse:
 
     def raise_for_status(self):
         if self.status_code >= 400:
-            from httpx import HTTPStatusError, Request, Response
+            from httpx2 import HTTPStatusError, Request, Response
 
             request = Request("GET", "http://test")
             response = Response(self.status_code, request=request)
