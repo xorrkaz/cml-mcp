@@ -307,7 +307,6 @@ uv run pre-commit install    # from the cml-mcp repo root
 
 Hooks run at commit time; run them on everything with `just pre-commit`.
 
-
 ## Project Structure
 
 ```text
