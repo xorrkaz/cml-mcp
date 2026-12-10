@@ -43,3 +43,26 @@ async def test_native_cli_404_explains_cml_version():
     client.post = AsyncMock(side_effect=httpx2.HTTPStatusError("nf", request=MagicMock(), response=MagicMock(status_code=404)))
     with pytest.raises(ToolError, match="CML 2.11"):
         await _send_cli_command_native(client, LAB_ID, "R1", "show version", False, 0)
+
+
+@pytest.mark.parametrize(
+    "version,expected", [("2.11.0+build.4", True), ("2.12.1", True), ("2.10.1+build.21", False), ("2.9.1+build.7", False)]
+)
+async def test_supports_native_cli_by_version(version, expected):
+    from cml_mcp.tools.cli import _supports_native_cli
+
+    client = MagicMock(spec=["get"])
+    client.get = AsyncMock(return_value={"version": version})
+    assert await _supports_native_cli(client) is expected
+    await _supports_native_cli(client)
+    client.get.assert_awaited_once()  # cached after the first answer
+
+
+async def test_unreachable_console_server_fails_fast():
+    from cml_mcp.tools.cli import _check_console_server_reachable
+
+    conn = MagicMock(ip="127.0.0.1", port=1)  # nothing listens on port 1
+    pylab = MagicMock()
+    pylab._testbed.devices = {"terminal_server": MagicMock(connections=MagicMock(cli=conn))}
+    with pytest.raises(ToolError, match="Cannot reach the CML console server"):
+        _check_console_server_reachable(pylab)

@@ -30,6 +30,7 @@ import asyncio
 import logging
 import os
 import re
+import socket
 
 import httpx2
 from fastmcp import Context, FastMCP
@@ -45,6 +46,28 @@ from cml_mcp.tools.errors import sanitize_http_error
 from cml_mcp.types import ConsoleLogOutput
 
 logger = logging.getLogger("cml-mcp.tools.cli")
+
+
+CONSOLE_SERVER_CONNECT_TIMEOUT = 5  # seconds
+
+
+def _check_console_server_reachable(pylab: ClPyats) -> None:
+    """
+    Fail fast when PyATS cannot reach the controller's console server (typically a NAT or firewall that
+    only forwards the HTTPS port). Without this PyATS keeps retrying for about five minutes.
+    """
+    try:
+        conn = pylab._testbed.devices["terminal_server"].connections.cli
+        host, port = str(conn.ip), int(conn.port or 22)
+    except (AttributeError, KeyError, TypeError, ValueError):
+        return  # Unknown testbed layout: let PyATS report any problem itself.
+    try:
+        socket.create_connection((host, port), timeout=CONSOLE_SERVER_CONNECT_TIMEOUT).close()
+    except OSError as e:
+        raise ToolError(
+            f"Cannot reach the CML console server at {host}:{port} ({e}). PyATS needs this port to be reachable from "
+            "the MCP server. Open it, or use a CML 2.11+ controller, where CLI commands go over the HTTPS API instead."
+        ) from e
 
 
 def _run_cli_command_sync(
@@ -73,6 +96,7 @@ def _run_cli_command_sync(
             try:
                 pylab = ClPyats(lab)  # Create a ClPyats object for interacting with the lab
                 pylab.sync_testbed(client.vclient.username, client.vclient.password)  # Sync the testbed with CML credentials
+                _check_console_server_reachable(pylab)
 
                 # Set the credentials for all devices other than the Terminal Server
                 # For HTTP transport: use contextvars (request-scoped, prevents race conditions)
@@ -155,15 +179,30 @@ async def _send_cli_command_native(
         raise
 
 
+async def _supports_native_cli(client: CMLClient) -> bool:
+    """True when the controller is CML 2.11 or newer (has POST .../nodes/{id}/cli). The answer is cached on the client."""
+    cached = getattr(client, "_native_cli", None)
+    if cached is not None:
+        return cached
+    try:
+        version = (await client.get("/system_information"))["version"]
+        supported = tuple(int(x) for x in version.split("+")[0].split(".")[:2]) >= (2, 11)
+    except (httpx2.HTTPError, KeyError, ValueError, TypeError):
+        return False  # Unknown version: use the previous behaviour, and ask again next time.
+    client._native_cli = supported
+    return supported
+
+
 async def _run_cli(ctx: Context, lab_id: UUID4Type, label: str, commands: str, config_command: bool, console: int) -> str:
     """Shared body of send_cli_command / send_cli_config_command."""
     client = get_cml_client_dep()
     try:
-        # A password is needed for PyATS to log in to the console server; token-only auth uses the /cli API.
-        if client.password and client.vclient is not None:
-            # asyncio.to_thread keeps the blocking PyATS work off the event loop and avoids os.chdir() races.
-            return await asyncio.to_thread(_run_cli_command_sync, client, lab_id, label, commands, config_command, console, ctx)
-        return await _send_cli_command_native(client, lab_id, str(label), commands, config_command, console)
+        # CML 2.11+ runs CLI commands server-side over the HTTPS API, which needs no password and no extra network path.
+        # Older controllers need PyATS, which logs in to the console server and therefore needs a password.
+        if await _supports_native_cli(client) or not (client.password and client.vclient is not None):
+            return await _send_cli_command_native(client, lab_id, str(label), commands, config_command, console)
+        # asyncio.to_thread keeps the blocking PyATS work off the event loop and avoids os.chdir() races.
+        return await asyncio.to_thread(_run_cli_command_sync, client, lab_id, label, commands, config_command, console, ctx)
     except httpx2.HTTPStatusError as e:
         raise sanitize_http_error(e) from e
     except ToolError:
