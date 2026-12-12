@@ -32,12 +32,13 @@ from typing import Annotated
 import httpx2
 from fastmcp import FastMCP
 from fastmcp.exceptions import ToolError
+from pydantic import SerializeAsAny, ValidationError
 
 from cml_mcp.cml.simple_webserver.schemas.common import GroupName, UserFullName, UserName, UUID4Type
 from cml_mcp.cml.simple_webserver.schemas.groups import GroupCreate, GroupResponse
 from cml_mcp.cml.simple_webserver.schemas.users import UserCreate, UserResponse
 from cml_mcp.tools.dependencies import get_cml_client_dep
-from cml_mcp.tools.errors import sanitize_http_error
+from cml_mcp.tools.errors import sanitize_http_error, sanitize_response_validation_error
 from cml_mcp.tools.model_helpers import build_payload, field_from
 
 logger = logging.getLogger("cml-mcp.tools.users_groups")
@@ -52,7 +53,7 @@ def register_tools(mcp: FastMCP) -> None:  # noqa: C901
             "readOnlyHint": True,
         },
     )
-    async def get_cml_users() -> list[UserResponse]:
+    async def get_cml_users() -> SerializeAsAny[list[UserResponse]]:
         """
         List all CML users. Returns id, username, fullname, email, admin status, groups,
         and resource_pool.
@@ -70,6 +71,8 @@ def register_tools(mcp: FastMCP) -> None:  # noqa: C901
             return [UserResponse(**user).model_dump(exclude_unset=True) for user in users]
         except httpx2.HTTPStatusError as e:
             raise sanitize_http_error(e) from e
+        except ValidationError as e:
+            raise sanitize_response_validation_error(e, "get_cml_users") from e
         except Exception as e:
             logger.exception("Error getting CML user information")
             raise ToolError(e) from e
@@ -85,9 +88,9 @@ def register_tools(mcp: FastMCP) -> None:  # noqa: C901
         },
     )
     async def create_cml_user(
-        username: UserName,
+        username: UserName,  # pyright: ignore[reportInvalidTypeForm]
         password: Annotated[str, field_from(UserCreate, "password")],
-        fullname: UserFullName | None = None,
+        fullname: UserFullName | None = None,  # pyright: ignore[reportInvalidTypeForm]
         description: Annotated[str | None, field_from(UserCreate, "description")] = None,
         email: Annotated[str | None, field_from(UserCreate, "email")] = None,
         admin: Annotated[bool | None, field_from(UserCreate, "admin")] = None,
@@ -175,7 +178,7 @@ def register_tools(mcp: FastMCP) -> None:  # noqa: C901
             "readOnlyHint": True,
         },
     )
-    async def get_cml_groups() -> list[GroupResponse]:
+    async def get_cml_groups() -> SerializeAsAny[list[GroupResponse]]:
         """
         List all CML groups. Returns id, name, description, members (user UUIDs), and lab
         associations.
@@ -192,6 +195,8 @@ def register_tools(mcp: FastMCP) -> None:  # noqa: C901
             return [GroupResponse(**group).model_dump(exclude_unset=True) for group in groups]
         except httpx2.HTTPStatusError as e:
             raise sanitize_http_error(e) from e
+        except ValidationError as e:
+            raise sanitize_response_validation_error(e, "get_cml_groups") from e
         except Exception as e:
             logger.exception("Error getting CML group information")
             raise ToolError(e) from e
@@ -207,7 +212,7 @@ def register_tools(mcp: FastMCP) -> None:  # noqa: C901
         },
     )
     async def create_cml_group(
-        name: GroupName,
+        name: GroupName,  # pyright: ignore[reportInvalidTypeForm]
         description: Annotated[str | None, field_from(GroupCreate, "description")] = None,
         members: Annotated[list[str] | None, field_from(GroupCreate, "members")] = None,
         associations: Annotated[list[dict] | None, field_from(GroupCreate, "associations")] = None,

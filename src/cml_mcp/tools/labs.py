@@ -34,6 +34,7 @@ import httpx2
 import yaml
 from fastmcp import FastMCP
 from fastmcp.exceptions import ToolError
+from pydantic import SerializeAsAny, ValidationError
 
 from cml_mcp.border_style import normalize_topology_border_styles, wire_topology_border_styles
 from cml_mcp.cml.simple_common.schemas.types import UUID4_REG, UUID4Type
@@ -42,7 +43,7 @@ from cml_mcp.cml.simple_webserver.schemas.labs import Lab, LabAssociations, LabN
 from cml_mcp.cml.simple_webserver.schemas.topologies import Topology
 from cml_mcp.cml_client import CMLClient
 from cml_mcp.tools.dependencies import get_cml_client_dep
-from cml_mcp.tools.errors import sanitize_http_error
+from cml_mcp.tools.errors import sanitize_http_error, sanitize_response_validation_error
 from cml_mcp.tools.model_helpers import build_payload, field_from, lenient_construct, parse_json_arg
 from cml_mcp.types import SimplifiedLab
 
@@ -142,7 +143,7 @@ def register_tools(mcp: FastMCP) -> None:  # noqa: C901
             "readOnlyHint": True,
         }
     )
-    async def get_cml_labs(user: UserName | None = None) -> list[SimplifiedLab]:
+    async def get_cml_labs(user: UserName | None = None) -> SerializeAsAny[list[SimplifiedLab]]:  # pyright: ignore[reportInvalidTypeForm]
         """
         List CML labs, optionally filtered by owner username.
 
@@ -178,6 +179,8 @@ def register_tools(mcp: FastMCP) -> None:  # noqa: C901
             return ulabs
         except httpx2.HTTPStatusError as e:
             raise sanitize_http_error(e) from e
+        except ValidationError as e:
+            raise sanitize_response_validation_error(e, "get_cml_labs") from e
         except Exception as e:
             logger.exception("Error getting CML labs")
             raise ToolError(e) from e
@@ -499,7 +502,7 @@ def register_tools(mcp: FastMCP) -> None:  # noqa: C901
     @mcp.tool(
         annotations={"title": "Get a CML Lab by Title", "readOnlyHint": True},
     )
-    async def get_cml_lab_by_title(title: LabTitle) -> Lab:  # pyright: ignore[reportInvalidTypeForm]
+    async def get_cml_lab_by_title(title: LabTitle) -> SerializeAsAny[Lab]:  # pyright: ignore[reportInvalidTypeForm]
         """
         Look up a single CML lab by its exact, case-sensitive title. Returns the Lab object.
 
@@ -519,6 +522,8 @@ def register_tools(mcp: FastMCP) -> None:  # noqa: C901
             raise ValueError(f"Lab with title '{title}' not found.")
         except httpx2.HTTPStatusError as e:
             raise sanitize_http_error(e) from e
+        except ValidationError as e:
+            raise sanitize_response_validation_error(e, "get_cml_lab_by_title") from e
         except Exception as e:
             logger.exception("Error getting CML lab by title %s", title)
             raise ToolError(e) from e

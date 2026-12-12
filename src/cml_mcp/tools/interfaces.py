@@ -31,12 +31,13 @@ import logging
 import httpx2
 from fastmcp import FastMCP
 from fastmcp.exceptions import ToolError
+from pydantic import SerializeAsAny, ValidationError
 
 from cml_mcp.cml.simple_webserver.schemas.common import MACAddress, UUID4Type
 from cml_mcp.cml.simple_webserver.schemas.interfaces import InterfaceSlot
 from cml_mcp.cml_client import CMLClient
 from cml_mcp.tools.dependencies import get_cml_client_dep
-from cml_mcp.tools.errors import sanitize_http_error
+from cml_mcp.tools.errors import sanitize_http_error, sanitize_response_validation_error
 from cml_mcp.tools.model_helpers import build_payload
 from cml_mcp.types import SimplifiedInterfaceResponse
 
@@ -81,7 +82,7 @@ def register_tools(mcp: FastMCP) -> None:
         node: UUID4Type,
         slot: InterfaceSlot | None = None,
         mac_address: MACAddress = None,
-    ) -> list[SimplifiedInterfaceResponse]:
+    ) -> SerializeAsAny[list[SimplifiedInterfaceResponse]]:
         """
         Add a new interface to a node. Returns interface details (id, node, slot, type, MAC).  Note: depending on
         the slot requested, multiple interfaces may be added, so a list of added interfaces is returned.
@@ -104,6 +105,8 @@ def register_tools(mcp: FastMCP) -> None:
             return await add_interface(lab_id, payload, client)
         except httpx2.HTTPStatusError as e:
             raise sanitize_http_error(e) from e
+        except ValidationError as e:
+            raise sanitize_response_validation_error(e, "add_interface_to_node") from e
         except Exception as e:
             logger.exception("Error adding interface to node %s in lab %s", node, lab_id)
             raise ToolError(e) from e
@@ -117,7 +120,7 @@ def register_tools(mcp: FastMCP) -> None:
     async def get_interfaces_for_node(
         lab_id: UUID4Type,
         node_id: UUID4Type,
-    ) -> list[SimplifiedInterfaceResponse]:
+    ) -> SerializeAsAny[list[SimplifiedInterfaceResponse]]:
         """
         List all interfaces on a node by lab and node UUID. Returns id, node, label, slot, type,
         MAC address, and IP configuration.
@@ -134,6 +137,8 @@ def register_tools(mcp: FastMCP) -> None:
             return [SimplifiedInterfaceResponse(**iface).model_dump(exclude_unset=True) for iface in resp]
         except httpx2.HTTPStatusError as e:
             raise sanitize_http_error(e) from e
+        except ValidationError as e:
+            raise sanitize_response_validation_error(e, "get_interfaces_for_node") from e
         except Exception as e:
             logger.exception("Error getting interfaces for node %s in lab %s", node_id, lab_id)
             raise ToolError(e) from e

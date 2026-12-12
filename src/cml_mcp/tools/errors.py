@@ -23,19 +23,21 @@
 # SUCH DAMAGE.
 
 """
-Shared helper for sanitizing upstream CML HTTP errors before they cross the MCP
+Shared helpers for sanitizing upstream CML errors before they cross the MCP
 trust boundary back to the calling LLM/client.
 
+the client. HTTP error bodies are logged server-side only; response validation
 The raw CML response body (e.g. a Django/DRF traceback, an internal path, or a
 validation error echoing request internals) must never be forwarded verbatim to
-the client. This module maps status codes to a small set of generic, actionable
-messages and logs the full upstream body server-side only.
+the client. HTTP error bodies are logged server-side only; response validation
+errors log only the tool name and error count.
 """
 
 import logging
 
 import httpx2
 from fastmcp.exceptions import ToolError
+from pydantic import ValidationError
 
 logger = logging.getLogger("cml-mcp.tools.errors")
 
@@ -70,3 +72,9 @@ def sanitize_http_error(e: httpx2.HTTPStatusError) -> ToolError:
     else:
         message = "The CML server rejected this request."
     return ToolError(f"HTTP error {status_code}: {message}")
+
+
+def sanitize_response_validation_error(e: ValidationError, tool_name: str) -> ToolError:
+    """Report invalid upstream data without exposing rejected fields or values."""
+    logger.error("Invalid CML response for %s (validation error count: %d)", tool_name, e.error_count())
+    return ToolError("CML returned an invalid response.")

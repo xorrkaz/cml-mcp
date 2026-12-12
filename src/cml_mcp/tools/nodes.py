@@ -33,6 +33,7 @@ from typing import Annotated
 import httpx2
 from fastmcp import FastMCP
 from fastmcp.exceptions import ToolError
+from pydantic import SerializeAsAny, ValidationError
 
 from cml_mcp.cml.simple_webserver.schemas.common import Coordinate, DefinitionID, PinnedComputeID, TagArray, UUID4Type
 from cml_mcp.cml.simple_webserver.schemas.nodes import (
@@ -47,7 +48,7 @@ from cml_mcp.cml.simple_webserver.schemas.nodes import (
 )
 from cml_mcp.cml_client import CMLClient
 from cml_mcp.tools.dependencies import get_cml_client_dep
-from cml_mcp.tools.errors import sanitize_http_error
+from cml_mcp.tools.errors import sanitize_http_error, sanitize_response_validation_error
 from cml_mcp.tools.model_helpers import build_payload, field_from
 
 logger = logging.getLogger("cml-mcp.tools.nodes")
@@ -86,7 +87,7 @@ def register_tools(mcp: FastMCP) -> None:  # noqa: C901
             "readOnlyHint": True,
         },
     )
-    async def get_nodes_for_cml_lab(lab_id: UUID4Type) -> list[Node]:
+    async def get_nodes_for_cml_lab(lab_id: UUID4Type) -> SerializeAsAny[list[Node]]:
         """
         List all nodes in a lab by lab UUID. Returns id, label, node_definition, x/y, state,
         interfaces, and operational data (CPU, RAM, serial consoles).
@@ -116,6 +117,8 @@ def register_tools(mcp: FastMCP) -> None:  # noqa: C901
             return rnodes
         except httpx2.HTTPStatusError as e:
             raise sanitize_http_error(e) from e
+        except ValidationError as e:
+            raise sanitize_response_validation_error(e, "get_nodes_for_cml_lab") from e
         except Exception as e:
             logger.exception("Error getting nodes for CML lab %s", lab_id)
             raise ToolError(e) from e
@@ -133,11 +136,11 @@ def register_tools(mcp: FastMCP) -> None:  # noqa: C901
     )
     async def add_node_to_cml_lab(
         lab_id: UUID4Type,
-        node_definition: DefinitionID,
+        node_definition: DefinitionID,  # pyright: ignore[reportInvalidTypeForm]
         label: Annotated[str | None, field_from(NodeCreate, "label")] = None,
         x: Coordinate | None = None,
         y: Coordinate | None = None,
-        image_definition: DefinitionID | None = None,
+        image_definition: DefinitionID | None = None,  # pyright: ignore[reportInvalidTypeForm]
         ram: Ram = None,
         cpus: Cpus = None,
         cpu_limit: CpuLimit = None,
@@ -214,7 +217,10 @@ def register_tools(mcp: FastMCP) -> None:  # noqa: C901
         label: Annotated[str | None, field_from(NodeUpdate, "label")] = None,
         x: Annotated[Coordinate | None, field_from(NodeUpdate, "x")] = None,
         y: Annotated[Coordinate | None, field_from(NodeUpdate, "y")] = None,
-        image_definition: Annotated[DefinitionID | None, field_from(NodeUpdate, "image_definition")] = None,
+        image_definition: Annotated[
+            DefinitionID | None,  # pyright: ignore[reportInvalidTypeForm]
+            field_from(NodeUpdate, "image_definition"),
+        ] = None,
         tags: Annotated[TagArray | None, field_from(NodeUpdate, "tags")] = None,
         configuration: Annotated[str | dict | list[dict] | None, field_from(NodeUpdate, "configuration")] = None,
         parameters: Annotated[dict[str, str | None] | None, field_from(NodeUpdate, "parameters")] = None,

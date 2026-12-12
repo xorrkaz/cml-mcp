@@ -31,18 +31,19 @@ import logging
 import httpx2
 from fastmcp import FastMCP
 from fastmcp.exceptions import ToolError
+from pydantic import SerializeAsAny, ValidationError
 
 from cml_mcp.cml.simple_webserver.schemas.common import DefinitionID
 from cml_mcp.cml.simple_webserver.schemas.node_definitions import NodeDefinition
 from cml_mcp.cml_client import CMLClient
 from cml_mcp.tools.dependencies import get_cml_client_dep
-from cml_mcp.tools.errors import sanitize_http_error
+from cml_mcp.tools.errors import sanitize_http_error, sanitize_response_validation_error
 from cml_mcp.types import SuperSimplifiedNodeDefinitionResponse
 
 logger = logging.getLogger("cml-mcp.tools.node_definitions")
 
 
-async def get_node_def_details(definition_id: DefinitionID, client: CMLClient) -> NodeDefinition:
+async def get_node_def_details(definition_id: DefinitionID, client: CMLClient) -> NodeDefinition:  # pyright: ignore[reportInvalidTypeForm]
     """
     Get detailed information about a specific node definition by its ID.
 
@@ -66,7 +67,7 @@ def register_tools(mcp: FastMCP) -> None:
             "readOnlyHint": True,
         },
     )
-    async def get_cml_node_definitions() -> list[SuperSimplifiedNodeDefinitionResponse]:
+    async def get_cml_node_definitions() -> SerializeAsAny[list[SuperSimplifiedNodeDefinitionResponse]]:
         """
         List all available node types on this CML server. Returns id, label, general_nature
         (switch/router/server/desktop), and schema_version.
@@ -86,6 +87,8 @@ def register_tools(mcp: FastMCP) -> None:
             return [SuperSimplifiedNodeDefinitionResponse(**nd).model_dump(exclude_unset=True) for nd in node_definitions]
         except httpx2.HTTPStatusError as e:
             raise sanitize_http_error(e) from e
+        except ValidationError as e:
+            raise sanitize_response_validation_error(e, "get_cml_node_definitions") from e
         except Exception as e:
             logger.exception("Error getting CML node definitions")
             raise ToolError(e) from e
@@ -96,7 +99,9 @@ def register_tools(mcp: FastMCP) -> None:
             "readOnlyHint": True,
         },
     )
-    async def get_node_definition_detail(definition_id: DefinitionID) -> NodeDefinition:
+    async def get_node_definition_detail(
+        definition_id: DefinitionID,  # pyright: ignore[reportInvalidTypeForm]
+    ) -> SerializeAsAny[NodeDefinition]:
         """
         Get full details for one node definition by id: interfaces, default device config,
         boot options, and resource requirements.
@@ -111,6 +116,8 @@ def register_tools(mcp: FastMCP) -> None:
             return await get_node_def_details(definition_id, client)
         except httpx2.HTTPStatusError as e:
             raise sanitize_http_error(e) from e
+        except ValidationError as e:
+            raise sanitize_response_validation_error(e, "get_node_definition_detail") from e
         except Exception as e:
             logger.exception("Error getting node definition detail for %s", definition_id)
             raise ToolError(e) from e

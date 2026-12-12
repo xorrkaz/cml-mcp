@@ -32,10 +32,11 @@ from typing import Any
 import httpx2
 from fastmcp import FastMCP
 from fastmcp.exceptions import ToolError
+from pydantic import SerializeAsAny, ValidationError
 
 from cml_mcp.cml.simple_webserver.schemas.system import SystemHealth, SystemInformation, SystemStats
 from cml_mcp.tools.dependencies import get_cml_client_dep
-from cml_mcp.tools.errors import sanitize_http_error
+from cml_mcp.tools.errors import sanitize_http_error, sanitize_response_validation_error
 
 logger = logging.getLogger("cml-mcp.tools.system")
 
@@ -49,7 +50,7 @@ def register_tools(mcp: FastMCP) -> None:
             "readOnlyHint": True,
         },
     )
-    async def get_cml_information() -> SystemInformation:
+    async def get_cml_information() -> SerializeAsAny[SystemInformation]:
         """
         Get CML server info: version, hostname, uptime, ready status, and configuration details.
 
@@ -66,6 +67,8 @@ def register_tools(mcp: FastMCP) -> None:
             return SystemInformation(**info).model_dump(exclude_unset=True)
         except httpx2.HTTPStatusError as e:
             raise sanitize_http_error(e) from e
+        except ValidationError as e:
+            raise sanitize_response_validation_error(e, "get_cml_information") from e
         except Exception as e:
             logger.exception("Error getting CML information")
             raise ToolError(e) from e
@@ -76,7 +79,7 @@ def register_tools(mcp: FastMCP) -> None:
             "readOnlyHint": True,
         },
     )
-    async def get_cml_status() -> SystemHealth:
+    async def get_cml_status() -> SerializeAsAny[SystemHealth]:
         """
         Get CML system health: compute, controller, virl2, and overall health indicators.
 
@@ -92,6 +95,8 @@ def register_tools(mcp: FastMCP) -> None:
             return SystemHealth(**status).model_dump(exclude_unset=True)
         except httpx2.HTTPStatusError as e:
             raise sanitize_http_error(e) from e
+        except ValidationError as e:
+            raise sanitize_response_validation_error(e, "get_cml_status") from e
         except Exception as e:
             logger.exception("Error getting CML status")
             raise ToolError(e) from e
@@ -102,7 +107,7 @@ def register_tools(mcp: FastMCP) -> None:
             "readOnlyHint": True,
         },
     )
-    async def get_cml_statistics() -> SystemStats:
+    async def get_cml_statistics() -> SerializeAsAny[SystemStats]:
         """
         Get CML resource usage: CPU, memory, disk, and counts of running labs/nodes/links and
         cluster stats.
@@ -119,6 +124,8 @@ def register_tools(mcp: FastMCP) -> None:
             return SystemStats(**stats).model_dump(exclude_unset=True)
         except httpx2.HTTPStatusError as e:
             raise sanitize_http_error(e) from e
+        except ValidationError as e:
+            raise sanitize_response_validation_error(e, "get_cml_statistics") from e
         except Exception as e:
             logger.exception("Error getting CML statistics")
             raise ToolError(e) from e

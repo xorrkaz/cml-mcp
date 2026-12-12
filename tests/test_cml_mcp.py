@@ -28,6 +28,7 @@ Usage:
 
 import json
 from pathlib import Path
+from unittest.mock import AsyncMock, Mock
 
 import pytest
 import yaml
@@ -52,6 +53,7 @@ from cml_mcp.cml.simple_webserver.schemas.pcap import PCAPItem, PCAPStatusRespon
 from cml_mcp.cml.simple_webserver.schemas.system import SystemHealth, SystemInformation, SystemStats
 from cml_mcp.cml.simple_webserver.schemas.topologies import Topology
 from cml_mcp.cml.simple_webserver.schemas.users import UserResponse
+from cml_mcp.tools import pcap, system
 from cml_mcp.types import SimplifiedInterfaceResponse, SimplifiedLab, SuperSimplifiedNodeDefinitionResponse
 from tests.conftest import COMMON_TEST_LAB_TITLE
 
@@ -211,6 +213,7 @@ async def test_get_cml_licensing_details(main_mcp_client: Client[FastMCPTranspor
     assert isinstance(result.structured_content, dict)
 
 
+@pytest.mark.filterwarnings("error:Pydantic serializer warnings:UserWarning")
 async def test_node_defs(main_mcp_client: Client[FastMCPTransport]):
     result = await main_mcp_client.call_tool(name="get_cml_node_definitions", arguments={})
     # outsource(result.data, ".json")
@@ -894,6 +897,60 @@ async def test_connect_two_nodes(main_mcp_client: Client[FastMCPTransport], crea
             arguments={"lab_id": lab_id, "link_id": _to_model(link_result.data[0], LinkResponse).id},
         )
         assert state_result.data is True
+
+
+@pytest.mark.mock_only
+async def test_capture_status_does_not_expose_unexpected_upstream_field(
+    main_mcp_client: Client[FastMCPTransport], monkeypatch: pytest.MonkeyPatch
+):
+    status = json.loads((Path(__file__).parent / "mocks" / "check_packet_capture_status.json").read_text())
+    status["config"]["internal_diagnostics"] = "upstream-private-marker"
+    client = Mock(get=AsyncMock(return_value=status))
+    monkeypatch.setattr(pcap, "get_cml_client_dep", lambda: client)
+
+    lab_id = "b803fc78-610d-4bf0-8444-d91851c593f5"
+    link_id = "a20b6466-e014-46bd-8993-e2b7ac7257e3"
+    result = await main_mcp_client.call_tool("check_packet_capture_status", {"lab_id": lab_id, "link_id": link_id}, raise_on_error=False)
+
+    client.get.assert_awaited_once_with(f"/labs/{lab_id}/links/{link_id}/capture/status")
+    assert result.is_error
+    assert result.structured_content is None
+    assert result.content and all(isinstance(block, TextContent) for block in result.content)
+    text = "\n".join(block.text for block in result.content if isinstance(block, TextContent))
+    assert "internal_diagnostics" not in text
+    assert "upstream-private-marker" not in text
+    assert text == "CML returned an invalid response."
+
+
+@pytest.mark.mock_only
+async def test_system_information_does_not_expose_invalid_upstream_value(
+    main_mcp_client: Client[FastMCPTransport], monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+):
+    info = json.loads((Path(__file__).parent / "mocks" / "get_cml_info.json").read_text())
+    info["ready"] = "upstream-private-marker"
+    client = Mock(get=AsyncMock(return_value=info))
+    monkeypatch.setattr(system, "get_cml_client_dep", lambda: client)
+
+    result = await main_mcp_client.call_tool("get_cml_information", {}, raise_on_error=False)
+
+    client.get.assert_awaited_once_with("/system_information")
+    assert result.is_error
+    assert result.structured_content is None
+    assert [block.text for block in result.content if isinstance(block, TextContent)] == ["CML returned an invalid response."]
+    assert "Invalid CML response for get_cml_information (validation error count: 1)" in caplog.text
+    assert "upstream-private-marker" not in caplog.text
+
+
+@pytest.mark.mock_only
+@pytest.mark.filterwarnings("error:Pydantic serializer warnings:UserWarning")
+async def test_get_nodes_for_cml_lab_mock(main_mcp_client: Client[FastMCPTransport], created_lab: UUID4Type):
+    tool = next(tool for tool in await main_mcp_client.list_tools() if tool.name == "get_nodes_for_cml_lab")
+    assert tool.output_schema["properties"]["result"]["items"]["properties"]["label"]["type"] == "string"
+
+    result = await main_mcp_client.call_tool(name=tool.name, arguments={"lab_id": created_lab})
+    nodes = result.structured_content["result"]
+    assert nodes[0]["label"] == "MCP Test Node 1"
+    assert "pyats" not in nodes[0]
 
 
 @pytest.mark.live_only

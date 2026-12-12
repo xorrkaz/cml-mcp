@@ -177,20 +177,22 @@ This is the most common contribution. The full conventions live in [AGENTS.md](A
 
 ### Object-typed return values
 
-If a tool's return annotation is a Pydantic response model (e.g. `Lab`, `Node`, `LinkResponse`, `SimplifiedInterfaceResponse`, `PCAPStatusResponse`) or a list of one, the **runtime** return value must be `Model(**raw).model_dump(exclude_unset=True)` (a plain dict), even though the type annotation stays as the Pydantic model.
+For tools returning a Pydantic response model or a list of models, build the response with `Model(**raw).model_dump(exclude_unset=True)` and annotate the tool with `SerializeAsAny[Model]` or `SerializeAsAny[list[Model]]`.
 
 ```python
-async def get_nodes_for_cml_lab(lid: UUID4Type) -> list[Node]:
+from pydantic import SerializeAsAny
+
+async def get_nodes_for_cml_lab(lab_id: UUID4Type) -> SerializeAsAny[list[Node]]:
     ...
-    # Annotation: list[Node]   Runtime: list[dict]
+    # See DEVELOPMENT.md "Object-typed return values" for why these are dicts.
     return [Node(**n).model_dump(exclude_unset=True) for n in raw_nodes]
 ```
 
-**Why the mismatch?** Several auto-generated CML schemas (`src/cml_mcp/cml/`) declare a field as `SomeModel = Field(default=None)` -- the Python type annotation is the bare model (not `SomeModel | None`), but the default value is `None`. Pydantic allows this at the field-definition level (defaults are not validated against the field's type unless `validate_default=True`), but the field's generated JSON Schema stays non-nullable (`"type": "object"`, no `"null"` in `anyOf`). FastMCP (v4+) serializes a tool's return value with a *single* pass -- `TypeAdapter(return_type).dump_python(value, mode="json")` -- using the function's declared return-type annotation, and the MCP client additionally revalidates the resulting structured content against the tool's output JSON Schema. If an unset field like this is included as `null` (which happens automatically when you `model_dump()` a full instance, or return the raw instance and let FastMCP dump it), that revalidation step fails with an error like `None is not of type 'object'` -- a hard failure, not just a warning. (`NodeDefinition.pyats` is a real example: see `src/cml_mcp/cml/simple_webserver/schemas/node_definitions.py`.)
+**Why dump before returning?** Some generated CML schemas have non-nullable fields with `None` defaults (for example, `NodeDefinition.pyats`). Returning the model directly lets FastMCP include unset fields as `null`, which can fail client-side output schema validation. Constructing the model still validates the CML response; `exclude_unset=True` simply omits fields CML did not send.
 
-Constructing the model validates/coerces the incoming CML response data; `.model_dump(exclude_unset=True)` then drops any field the CML server didn't actually return, so the dict handed to FastMCP never contains one of these invalid `null`s for a field the output schema requires to be an object. Keeping the annotation as the Pydantic model still gives MCP clients a rich, typed output schema for tool discovery.
+**Why `SerializeAsAny`?** It preserves the model's typed JSON Schema for MCP clients but tells Pydantic to serialize the actual dict or list of dicts. Without it FastMCP tries to serialize those dicts as model instances and emits `PydanticSerializationUnexpectedValue` warnings.
 
-This intentional annotation/runtime mismatch (dict at runtime, model in the type annotation) makes `TypeAdapter(Model).dump_python(dict_value, ...)` log a cosmetic `PydanticSerializationUnexpectedValue` `UserWarning` on every call, since a model-typed `TypeAdapter` expects an instance, not a dict. This is expected and is silenced in `pyproject.toml`'s `[tool.pytest.ini_options]` `filterwarnings`. Do not try to "fix" it by returning the raw instance instead -- that reintroduces the output-schema validation failure described above.
+Catch Pydantic `ValidationError` from upstream response validation before the generic exception handler and raise `sanitize_response_validation_error(e, "tool_name") from e`. Raw validation errors can expose rejected keys and values in both MCP error text and server logs; the shared handler logs only the tool name and error count.
 
 **Dump-flag guidance:**
 
