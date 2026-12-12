@@ -26,7 +26,7 @@
 Shared helpers for sanitizing upstream CML errors before they cross the MCP
 trust boundary back to the calling LLM/client.
 
-the client. HTTP error bodies are logged server-side only; response validation
+HTTP error bodies are logged server-side only; response validation
 The raw CML response body (e.g. a Django/DRF traceback, an internal path, or a
 validation error echoing request internals) must never be forwarded verbatim to
 the client. HTTP error bodies are logged server-side only; response validation
