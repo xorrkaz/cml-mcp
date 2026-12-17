@@ -86,7 +86,7 @@ The easiest way to get started is using `uvx` with Claude Desktop (or other MCP-
 
 ## Available MCP Tools
 
-The server provides 55 MCP tools organized into the following categories:
+The server provides 61 MCP tools organized into the following categories:
 
 ### Lab Management
 
@@ -118,6 +118,14 @@ The server provides 55 MCP tools organized into the following categories:
 - **get_console_log** - Get console output history for a node; optional `console` index selects the serial port (default `0`; Docker-based nodes often use both `0` and `1`)
 - **send_cli_command** - Execute exec/operational-mode CLI commands on running nodes (requires PyATS); optional `console` index selects which serial port to use
 - **send_cli_config_command** - Execute configuration-mode CLI commands on running nodes (requires PyATS); optional `console` index selects which serial port to use
+
+### Image Onboarding (admin only)
+
+- **upload_cml_image_file** - Upload a disk image (.qcow2, .qcow, .iol, .tar, .tar.gz) from the MCP server host into the CML drop folder
+- **upload_cml_image_from_url** - Download an image from an HTTPS link (for example a public Google Drive link) and upload it to CML; off until `CML_IMAGE_URL_ALLOWED_HOSTS` is set
+- **list_cml_uploaded_image_files** - List image files in the drop folder that no image definition uses yet
+- **create_cml_node_definition** - Create or update (`update=true`) a node definition from YAML
+- **create_cml_image_definition** - Create or update (`update=true`) an image definition with up to four disks (`disk_image` … `disk_image_4`)
 
 ### Interface & Link Management
 
@@ -194,6 +202,12 @@ Here are some example prompts to try:
 - "Start all nodes in the lab"
 - "Show me the OSPF neighbors on Router1"
 - "Start a packet capture on the link between the routers"
+
+**Onboarding an Image (admin):**
+
+- "Add the Arista vEOS node definition from this YAML to CML"
+- "Upload the vEOS qcow2 and the Aboot qcow2 I attached, then create an image definition with Aboot first"
+- "Build a one-node lab with the new vEOS image and tell me when it reaches the login prompt"
 
 **Complete Workflow Example:**
 

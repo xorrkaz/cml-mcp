@@ -25,7 +25,7 @@ USE_MOCKS=false pytest -m live_only tests/           # only live-only
 
 ## Test Results Summary
 
-- **Mock mode**: 14 passed, 11 skipped (live_only tests)
+- **Mock mode**: 224 passed, 16 skipped (live_only tests)
 - **Live mode**: 25 tests run against a real CML 2.9+ server
 
 ## Environment Variables
@@ -37,6 +37,8 @@ USE_MOCKS=false pytest -m live_only tests/           # only live-only
 | `CML_USERNAME` | Required for live | CML username |
 | `CML_PASSWORD` | Required for live | CML password |
 | `CML_VERIFY_SSL` | `true` | Set `false` for self-signed certs |
+| `CML_TEST_VEOS_IMAGE` / `CML_TEST_ABOOT_IMAGE` | Unset | vEOS and Aboot qcow2 paths; enable the vEOS boot test |
+| `CML_TEST_IMAGE_URL` | Unset | Public HTTPS link to any qcow2 (a small one is fastest); enables the URL download test |
 
 ## Test Markers
 

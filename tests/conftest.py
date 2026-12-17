@@ -48,11 +48,31 @@ class MockHTTPXResponse:
             raise HTTPStatusError("Error", request=request, response=response)
 
 
+class MockDefinitions:
+    """Mock of virl2_client's ClientLibrary.definitions, recording image uploads instead of sending them."""
+
+    def __init__(self):
+        self.uploaded: list[tuple[str, str | None]] = []
+
+    def upload_image_file(self, filename: str, rename: str | None = None) -> None:
+        if not os.path.isfile(filename):
+            raise FileNotFoundError(filename)
+        self.uploaded.append((filename, rename))
+
+
+class MockVirl2Client:
+    """Mock of the synchronous virl2_client.ClientLibrary used for image uploads."""
+
+    def __init__(self):
+        self.definitions = MockDefinitions()
+
+
 class MockCMLClient:
     """Mock CML client that returns data from JSON files."""
 
     def __init__(self):
         self.mocks_dir = MOCKS_DIR
+        self.vclient = MockVirl2Client()
         self._created_resources = {
             "labs": {},
             "nodes": {},
@@ -92,6 +112,7 @@ class MockCMLClient:
             "/licensing": "get_cml_licensing_details.json",
             "/node_definitions": "get_node_defs.json",
             "/simplified_node_definitions": "get_node_defs.json",
+            "/list_image_definition_drop_folder": "list_cml_uploaded_image_files.json",
         }
 
         # Handle specific patterns
@@ -204,6 +225,9 @@ class MockCMLClient:
             elif endpoint.endswith("/wipe"):
                 return None
 
+        if endpoint in self._definition_mocks:
+            return self._echo_definition(endpoint, data)
+
         if endpoint == "/users":
             user_id = self._generate_id()
             self._created_resources["users"][user_id] = data
@@ -217,8 +241,22 @@ class MockCMLClient:
         # Default response
         return None
 
+    _definition_mocks = {
+        "/node_definitions": "create_cml_node_definition.json",
+        "/image_definitions": "create_cml_image_definition.json",
+    }
+
+    def _echo_definition(self, endpoint: str, data: dict | None) -> dict:
+        """Return the recorded definition response. Image definitions are flat, so overlay the request's fields as CML echoes them."""
+        response = dict(self._load_mock_file(self._definition_mocks[endpoint]) or {})
+        if endpoint == "/image_definitions":
+            response = {k: v for k, v in response.items() if k in ("read_only", "schema_version")} | (data or {})
+        return response
+
     async def put(self, endpoint: str, data: dict | None = None) -> Any | None:
         """Mock PUT request handler."""
+        if endpoint in self._definition_mocks:
+            return self._echo_definition(endpoint, data)
         # Handle update operations
         if "/labs/" in endpoint:
             if "/capture/start" in endpoint:

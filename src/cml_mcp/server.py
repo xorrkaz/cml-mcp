@@ -38,6 +38,7 @@ from cml_mcp.tools import (
     annotations,
     auth,
     cli,
+    image_management,
     interfaces,
     labs,
     links,
@@ -149,6 +150,7 @@ logger.info("Registering tools...")
 system.register_tools(server_mcp)
 users_groups.register_tools(server_mcp)
 node_definitions.register_tools(server_mcp)
+image_management.register_tools(server_mcp)
 labs.register_tools(server_mcp)
 nodes.register_tools(server_mcp)
 interfaces.register_tools(server_mcp)

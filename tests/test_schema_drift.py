@@ -20,6 +20,7 @@ from cml_mcp.cml.simple_webserver.schemas.annotations import (
     TextAnnotation,
 )
 from cml_mcp.cml.simple_webserver.schemas.groups import GroupCreate
+from cml_mcp.cml.simple_webserver.schemas.image_definitions import ImageDefinition
 from cml_mcp.cml.simple_webserver.schemas.interfaces import InterfaceCreate
 from cml_mcp.cml.simple_webserver.schemas.labs import LabAssociations, LabRequest
 from cml_mcp.cml.simple_webserver.schemas.links import LinkConditionConfiguration, LinkCreate
@@ -45,7 +46,20 @@ FLAT_TOOL_SCHEMAS: dict[str, type[BaseModel]] = {
     "add_rectangle_annotation": RectangleAnnotation,
     "add_ellipse_annotation": EllipseAnnotation,
     "add_line_annotation": LineAnnotation,
+    "create_cml_image_definition": ImageDefinition,
 }
+
+# Tool params renamed from their source field, per tool: {source_field: tool_param}.
+# Renamed params are still checked for coverage and constraints under their tool name.
+PARAM_ALIASES: dict[str, dict[str, str]] = {
+    "create_cml_image_definition": {"id": "image_id"},  # 'id' would shadow the builtin and is ambiguous next to node_definition_id
+}
+
+
+def _param(tool_name: str, field_name: str) -> str:
+    """Return the tool parameter name that carries ``field_name`` of the tool's source model."""
+    return PARAM_ALIASES.get(tool_name, {}).get(field_name, field_name)
+
 
 # Server-managed or intentionally-omitted required fields per model
 OMIT_REQUIRED: dict[type[BaseModel], set[str]] = {
@@ -63,6 +77,7 @@ OMIT_REQUIRED: dict[type[BaseModel], set[str]] = {
     RectangleAnnotation: {"type"},  # Injected by the tool
     EllipseAnnotation: {"type"},  # Injected by the tool
     LineAnnotation: {"type"},  # Injected by the tool
+    ImageDefinition: set(),  # All required fields exposed (id as image_id)
 }
 
 
@@ -112,7 +127,7 @@ async def test_schema_coverage(main_mcp_client: Client[FastMCPTransport]):
 
         # Remove intentionally-omitted fields
         omitted = OMIT_REQUIRED.get(source_model, set())
-        expected_required = source_required - omitted
+        expected_required = {_param(tool_name, name) for name in source_required - omitted}
 
         # Check that tool params are a superset of expected required fields
         missing_fields = expected_required - tool_params
@@ -161,7 +176,8 @@ async def test_constraint_coverage(main_mcp_client: Client[FastMCPTransport]):
         omitted = OMIT_REQUIRED.get(source_model, set())
 
         for field_name, field_info in source_model.model_fields.items():
-            if field_name in omitted or field_name not in tool_props:
+            param_name = _param(tool_name, field_name)
+            if field_name in omitted or param_name not in tool_props:
                 # Intentionally omitted or not directly exposed as a tool param; skip.
                 continue
 
@@ -181,18 +197,18 @@ async def test_constraint_coverage(main_mcp_client: Client[FastMCPTransport]):
                 continue  # no numeric / string constraints on this field; nothing to check
 
             checked_pairs += 1
-            tool_flat = _flatten_nullable(tool_props[field_name])
+            tool_flat = _flatten_nullable(tool_props[param_name])
 
             for key, src_val in src_constraints.items():
                 if key not in tool_flat:
                     failures.append(
-                        f"Tool '{tool_name}' / param '{field_name}': "
+                        f"Tool '{tool_name}' / param '{param_name}': "
                         f"missing constraint '{key}'\n"
                         f"  source ({source_model.__name__}): {key}={src_val!r}"
                     )
                 elif tool_flat[key] != src_val:
                     failures.append(
-                        f"Tool '{tool_name}' / param '{field_name}': "
+                        f"Tool '{tool_name}' / param '{param_name}': "
                         f"constraint '{key}' mismatch\n"
                         f"  source ({source_model.__name__}): {src_val!r}\n"
                         f"  tool:   {tool_flat[key]!r}"
@@ -246,7 +262,7 @@ async def test_optional_fields_accept_none(main_mcp_client: Client[FastMCPTransp
         omitted = OMIT_REQUIRED.get(source_model, set())
 
         for field_name, field_info in source_model.model_fields.items():
-            if field_name in omitted or field_name not in tool_props or field_info.is_required():
+            if field_name in omitted or _param(tool_name, field_name) not in tool_props or field_info.is_required():
                 continue  # not an optional, exposed field
 
             fi = field_from(source_model, field_name)
