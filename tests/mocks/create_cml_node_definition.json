@@ -1,0 +1,88 @@
+{
+  "id": "mcp-test-veos",
+  "boot": {
+    "timeout": 180,
+    "uses_regex": false
+  },
+  "sim": {
+    "linux_native": {
+      "libvirt_domain_driver": "kvm",
+      "driver": "server",
+      "disk_driver": "sata",
+      "ram": 2048,
+      "cpus": 2,
+      "cpu_limit": 100,
+      "nic_driver": "virtio"
+    }
+  },
+  "general": {
+    "nature": "switch",
+    "description": "Arista vEOS.\n\nUsername: admin Password: <no-password> / admin",
+    "read_only": false
+  },
+  "configuration": {
+    "generator": {
+      "driver": null
+    },
+    "provisioning": {
+      "files": [
+        {
+          "editable": true,
+          "name": "veos_usr.dat",
+          "content": "%EOS-STARTUP-CONFIG-START%\n!\nno aaa root\n!\nusername admin privilege 15 role network-admin secret 0 admin\n!\nswitchport default mode access\n!\nlogging console debugging\n!\nhostname inserthostname-here\n!\ninterface Ethernet1\n!\ninterface Management1\n!\nip routing\n!\nend\n%EOS-STARTUP-CONFIG-END%\n%CLOUDHA-CONFIG-START%\n%CLOUDHA-CONFIG-END%"
+        }
+      ],
+      "media_type": "iso",
+      "volume_name": "ARISTA_CONFIG_DRIVE"
+    }
+  },
+  "device": {
+    "interfaces": {
+      "serial_ports": 1,
+      "physical": [
+        "Ma1",
+        "Et1",
+        "Et2",
+        "Et3",
+        "Et4",
+        "Et5",
+        "Et6",
+        "Et7",
+        "Et8",
+        "Et9",
+        "Et10",
+        "Et11",
+        "Et12"
+      ],
+      "has_loopback_zero": true,
+      "default_count": 5,
+      "loopback": [
+        "l0"
+      ]
+    }
+  },
+  "ui": {
+    "label_prefix": "veos-",
+    "icon": "switch",
+    "label": "mcp-test-veos",
+    "visible": true,
+    "description": "Arista vEOS\n\n2 GB DRAM, 2 vCPU\n\n[Link](https://www.arista.com/en/cg-veos-router/veos-router-overview)"
+  },
+  "inherited": {
+    "image": {
+      "ram": true,
+      "cpus": true,
+      "data_volume": true,
+      "boot_disk_size": true,
+      "cpu_limit": true
+    },
+    "node": {
+      "ram": true,
+      "cpus": true,
+      "data_volume": true,
+      "boot_disk_size": true,
+      "cpu_limit": true
+    }
+  },
+  "schema_version": "0.0.1"
+}

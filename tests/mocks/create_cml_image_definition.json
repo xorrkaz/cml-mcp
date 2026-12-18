@@ -1,0 +1,9 @@
+{
+  "id": "mcp-test-veos-img",
+  "node_definition_id": "mcp-test-veos",
+  "description": "mcp-test image definition",
+  "label": "mcp-test-veos-img",
+  "read_only": false,
+  "schema_version": "0.0.1",
+  "disk_image": "mcp-test-disk.qcow2"
+}

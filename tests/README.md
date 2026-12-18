@@ -87,6 +87,10 @@ USE_MOCKS=false pytest -m live_only tests/
 - `CML_USERNAME` - CML username
 - `CML_PASSWORD` - CML password
 - `CML_VERIFY_SSL` - Verify SSL certificates (default: `true`); set `false` for CML's self-signed certificate
+- `CML_TEST_VEOS_IMAGE`, `CML_TEST_ABOOT_IMAGE` - Optional. Paths to an Arista vEOS-lab qcow2 and the serial Aboot image converted to qcow2 (`qemu-img convert -f raw -O qcow2 Aboot-veos-serial-<ver>.iso Aboot-veos-serial-<ver>.qcow2`). Enable `test_veos_boot_live`.
+- `CML_TEST_IMAGE_URL` - Optional. Public HTTPS link (for example Google Drive, "Anyone with the link") to any qcow2 (a small one is fastest). Enables `test_upload_from_url_live`; the expected SHA-256 comes from `CML_TEST_IMAGE_SHA256`, or from `CML_TEST_ABOOT_IMAGE` when the link points at that file.
+
+The image tests need an admin account and `qemu-img`. They name everything `mcp-test-…`, refuse to start if such objects already exist, and remove them afterwards.
 
 Example:
 
@@ -166,7 +170,7 @@ mv .inline-snapshot/external/<hash>.json tests/mocks/get_labs.json
 
 ### Mock-Compatible Tests (14 in mock mode)
 
-- `test_list_tools` - Verify available MCP tools (currently asserts 54)
+- `test_list_tools` - Verify available MCP tools (currently asserts 61)
 - `test_get_cml_labs` - List all labs
 - `test_get_cml_users` - List all users
 - `test_get_cml_groups` - List all groups
@@ -195,6 +199,9 @@ mv .inline-snapshot/external/<hash>.json tests/mocks/get_labs.json
 - `test_get_nodes_for_cml_lab` - Get nodes (creates test lab first)
 - `test_download_lab_topology_live` - Download topology against live server
 - `test_clone_cml_lab_live` - Clone a lab against live server
+- `test_image_tools_live` (in `test_image_management_live.py`) - Create a node definition, upload a 64 MB qcow2, create an image definition, read both back, and update both
+- `test_veos_boot_live` - Upload Aboot and vEOS, create a two-disk image definition, and boot a one-node lab to the `login:` prompt (up to 15 minutes per attempt; tries `sata`/`virtio`, then `ide`/`e1000`)
+- `test_upload_from_url_live` - Download a public link through `upload_cml_image_from_url` with a SHA-256 check
 
 ## Continuous Integration
 

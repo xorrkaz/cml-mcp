@@ -122,3 +122,11 @@ class SimplifiedLab(BaseDBModel, extra="ignore"):
     owner_username: UserName = Field(default=None, description="The owner username.")
     owner_fullname: UserFullName = Field(default=None, description="The owner full name.")
     state: LabStateModel = Field(...)  # pyright: ignore[reportInvalidTypeForm]
+
+
+class ImageUploadResult(BaseModel, extra="forbid"):
+    """Result of uploading an image file to the CML image drop folder."""
+
+    filename: str = Field(..., description="File name of the image in the CML drop folder; use it as disk_image in an image definition.")
+    size_bytes: int = Field(..., ge=0, description="Size of the uploaded file in bytes.")
+    sha256: str | None = Field(default=None, description="SHA-256 of the uploaded file, when it was computed during a URL download.")

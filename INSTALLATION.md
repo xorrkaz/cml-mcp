@@ -758,6 +758,14 @@ For other exporters, sampling, or auto-instrumentation options, see FastMCP's [t
 - `CML_PCAP_MAX_SIZE_BYTES` - Maximum packet-capture size `get_packet_capture_data` will return (default: `67108864`, 64 MiB)
 - `CML_SESSION_TTL` - Idle time-to-live (in seconds) for cached CML sessions in HTTP mode (default: `3600`). The timer resets on every request — sessions only expire after this many seconds of inactivity. Expired sessions are closed automatically by a background sweep (every `min(TTL, 300)` seconds), even if never used again. If a cached session's CML token expires mid-use, the server re-authenticates transparently. Lower this value to reclaim resources sooner after users become inactive, or to force re-authentication after credential rotation.
 
+### Image Onboarding
+
+These apply to the admin-only image tools (`upload_cml_image_file`, `upload_cml_image_from_url`, and so on).
+
+- `CML_IMAGE_UPLOAD_DIR` - Directory `upload_cml_image_file` may read images from; paths outside it are refused. Optional in stdio mode. In HTTP mode `upload_cml_image_file` is disabled until this is set, so remote callers can't upload arbitrary files from the server host.
+- `CML_IMAGE_URL_ALLOWED_HOSTS` - Comma-separated host names `upload_cml_image_from_url` may download from, for example `drive.google.com,drive.usercontent.google.com`. Every redirect target must be listed too. Unset (the default) disables URL downloads, so the server can't be used to fetch internal or arbitrary URLs. Only HTTPS is allowed.
+- `CML_IMAGE_DOWNLOAD_DIR` - Directory for the temporary file while `upload_cml_image_from_url` downloads an image (default: the system temp directory). It needs room for the largest image; the file is deleted after the upload, whether it succeeds or fails.
+
 ### Test Environment Variables
 
 - `USE_MOCKS` - Use mock data instead of live CML server (default: `true`)

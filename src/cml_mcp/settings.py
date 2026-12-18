@@ -24,9 +24,10 @@
 
 from enum import StrEnum
 from ipaddress import IPv4Address
+from typing import Annotated
 
-from pydantic import AnyHttpUrl, Field, IPvAnyAddress
-from pydantic_settings import BaseSettings, SettingsConfigDict
+from pydantic import AnyHttpUrl, Field, IPvAnyAddress, field_validator
+from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
 
 class TransportEnum(StrEnum):
@@ -104,6 +105,39 @@ class Settings(BaseSettings):
     cml_pcap_max_size_bytes: int = Field(
         default=67108864, description="Maximum PCAP size in bytes that get_packet_capture_data will return (64 MiB)"
     )
+    cml_image_upload_dir: str | None = Field(
+        default=None,
+        description=(
+            "Directory that upload_cml_image_file may read image files from. When set, paths outside it are refused."
+            " Required in HTTP transport mode (upload_cml_image_file is disabled there without it); optional in stdio mode."
+        ),
+    )
+    cml_image_url_allowed_hosts: Annotated[list[str], NoDecode] = Field(
+        default_factory=list,
+        description=(
+            "Comma-separated host names upload_cml_image_from_url may download from (for example"
+            " 'drive.google.com,drive.usercontent.google.com'). Every redirect target must also be listed."
+            " Empty (the default) disables upload_cml_image_from_url."
+        ),
+    )
+    cml_image_download_dir: str | None = Field(
+        default=None,
+        description=(
+            "Directory for temporary files while upload_cml_image_from_url downloads an image. Defaults to the system temp directory."
+        ),
+    )
+
+    @field_validator("cml_image_url_allowed_hosts", mode="before")
+    @classmethod
+    def _split_allowed_hosts(cls, value: object) -> object:
+        """Accept a comma-separated string and normalize host names to lower case."""
+        if value is None:
+            return []
+        if isinstance(value, str):
+            value = value.split(",")
+        if isinstance(value, (list, tuple)):
+            return [str(h).strip().lower().rstrip(".") for h in value if str(h).strip()]
+        return value
 
 
 def validate_stdio_auth(cml_url: str | None, cml_username: str | None, cml_password: str | None, cml_jwt: str | None) -> None:

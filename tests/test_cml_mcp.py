@@ -34,6 +34,7 @@ import pytest
 import yaml
 from fastmcp.client import Client
 from fastmcp.client.transports import FastMCPTransport
+from fastmcp.exceptions import ToolError
 from inline_snapshot import snapshot  # , outsource
 from mcp.types import TextContent
 
@@ -45,6 +46,7 @@ from cml_mcp.cml.simple_webserver.schemas.annotations import (
 )
 from cml_mcp.cml.simple_webserver.schemas.common import DefinitionID, UUID4Type
 from cml_mcp.cml.simple_webserver.schemas.groups import GroupResponse
+from cml_mcp.cml.simple_webserver.schemas.image_definitions import ImageDefinition
 from cml_mcp.cml.simple_webserver.schemas.labs import Lab, LabTitle
 from cml_mcp.cml.simple_webserver.schemas.links import LinkResponse
 from cml_mcp.cml.simple_webserver.schemas.node_definitions import NodeDefinition
@@ -74,7 +76,7 @@ def _to_model(obj, cls):
 async def test_list_tools(main_mcp_client: Client[FastMCPTransport]):
     list_tools = await main_mcp_client.list_tools()
 
-    assert len(list_tools) == snapshot(56)
+    assert len(list_tools) == snapshot(61)
 
 
 async def test_get_cml_labs(main_mcp_client: Client[FastMCPTransport], created_lab: UUID4Type):
@@ -1095,3 +1097,212 @@ async def test_clone_cml_lab_live(main_mcp_client: Client[FastMCPTransport], cre
     # Clean up - delete both labs (source is deleted in fixture)
     del_result = await main_mcp_client.call_tool(name="delete_cml_lab", arguments={"lab_id": cloned_lab_id, "confirm": True})
     assert del_result.data is True
+
+
+# --- Image onboarding tools (image_management.py) ---------------------------------------------------
+
+_VEOS_NODE_DEF_YAML = """
+id: mcp-test-veos
+general:
+  nature: switch
+device:
+  interfaces:
+    physical: [Ma1, Et1]
+    serial_ports: 1
+ui:
+  label: mcp-test-vEOS
+  icon: switch
+  visible: true
+sim:
+  linux_native:
+    driver: server
+    disk_driver: sata
+    nic_driver: virtio
+    ram: 2048
+    cpus: 2
+"""
+
+
+def _mock_client():
+    from cml_mcp.tools import dependencies
+
+    return dependencies.cml_client
+
+
+def _set_non_admin(monkeypatch) -> None:
+    monkeypatch.setattr(_mock_client(), "is_admin", AsyncMock(return_value=False))
+
+
+@pytest.mark.mock_only
+async def test_upload_cml_image_file(main_mcp_client: Client[FastMCPTransport], tmp_path: Path):
+    image = tmp_path / "disk.qcow2"
+    image.write_bytes(b"QFI\xfb" + b"\0" * 60)
+    uploads = _mock_client().vclient.definitions.uploaded
+    uploads.clear()
+
+    result = await main_mcp_client.call_tool(
+        name="upload_cml_image_file", arguments={"local_path": str(image), "rename": "mcp-test-disk.qcow2"}
+    )
+
+    assert result.structured_content == {"filename": "mcp-test-disk.qcow2", "size_bytes": 64}
+    assert uploads == [(str(image.resolve()), "mcp-test-disk.qcow2")]
+
+
+@pytest.mark.mock_only
+@pytest.mark.parametrize(
+    "tool_name, arguments",
+    [
+        ("upload_cml_image_file", {"local_path": "/nonexistent/disk.qcow2"}),
+        ("upload_cml_image_from_url", {"url": "https://example.com/disk.qcow2", "filename": "disk.qcow2"}),
+        ("list_cml_uploaded_image_files", {}),
+        ("create_cml_node_definition", {"definition_yaml": _VEOS_NODE_DEF_YAML}),
+        (
+            "create_cml_image_definition",
+            {"image_id": "mcp-test-veos-img", "node_definition_id": "mcp-test-veos", "label": "x", "disk_image": "a.qcow2"},
+        ),
+    ],
+)
+async def test_image_tools_refuse_non_admin(main_mcp_client: Client[FastMCPTransport], monkeypatch, tool_name: str, arguments: dict):
+    _set_non_admin(monkeypatch)
+    with pytest.raises(ToolError, match="Only CML admin users"):
+        await main_mcp_client.call_tool(name=tool_name, arguments=arguments)
+
+
+@pytest.mark.mock_only
+@pytest.mark.parametrize(
+    "filename, rename, message",
+    [
+        ("disk.iso", None, "must end in one of"),
+        ("disk.vmdk", None, "must end in one of"),
+        ("disk.qcow2", "disk.tar", "must keep the source file's extension"),
+    ],
+)
+async def test_upload_cml_image_file_bad_extension(
+    main_mcp_client: Client[FastMCPTransport], tmp_path: Path, filename: str, rename: str | None, message: str
+):
+    image = tmp_path / filename
+    image.write_bytes(b"data")
+    arguments = {"local_path": str(image)} | ({"rename": rename} if rename else {})
+    with pytest.raises(ToolError, match=message):
+        await main_mcp_client.call_tool(name="upload_cml_image_file", arguments=arguments)
+
+
+@pytest.mark.mock_only
+async def test_upload_cml_image_file_not_found(main_mcp_client: Client[FastMCPTransport], tmp_path: Path):
+    with pytest.raises(ToolError, match="not found"):
+        await main_mcp_client.call_tool(name="upload_cml_image_file", arguments={"local_path": str(tmp_path / "missing.qcow2")})
+
+
+@pytest.mark.mock_only
+async def test_upload_cml_image_file_upload_dir(main_mcp_client: Client[FastMCPTransport], monkeypatch, tmp_path: Path):
+    from cml_mcp.settings import settings
+
+    allowed = tmp_path / "allowed"
+    allowed.mkdir()
+    outside = tmp_path / "outside.qcow2"
+    outside.write_bytes(b"QFI\xfb")
+    monkeypatch.setattr(settings, "cml_image_upload_dir", str(allowed))
+    with pytest.raises(ToolError, match="outside the allowed upload directory"):
+        await main_mcp_client.call_tool(name="upload_cml_image_file", arguments={"local_path": str(outside)})
+
+
+@pytest.mark.mock_only
+async def test_upload_cml_image_file_disabled_in_http_mode_without_dir(
+    main_mcp_client: Client[FastMCPTransport], monkeypatch, tmp_path: Path
+):
+    from cml_mcp.settings import TransportEnum
+    from cml_mcp.tools import image_management
+
+    image = tmp_path / "disk.qcow2"
+    image.write_bytes(b"QFI\xfb")
+    monkeypatch.setattr(image_management.settings, "cml_mcp_transport", TransportEnum.HTTP)
+    monkeypatch.setattr(image_management.settings, "cml_image_upload_dir", None)
+    with pytest.raises(ValueError, match="disabled in HTTP mode"):
+        image_management._resolve_local_image(str(image))
+
+
+@pytest.mark.mock_only
+async def test_list_cml_uploaded_image_files(main_mcp_client: Client[FastMCPTransport]):
+    result = await main_mcp_client.call_tool(name="list_cml_uploaded_image_files", arguments={})
+    assert result.structured_content == {"result": ["mcp-test-disk.qcow2"]}
+
+
+@pytest.mark.mock_only
+@pytest.mark.parametrize("update, method", [(False, "post"), (True, "put")])
+async def test_create_cml_node_definition(main_mcp_client: Client[FastMCPTransport], monkeypatch, update: bool, method: str):
+    client = _mock_client()
+    calls = []
+    original = getattr(client, method)
+
+    async def spy(endpoint, data=None, **kwargs):
+        calls.append((endpoint, data))
+        return await original(endpoint, data=data, **kwargs)
+
+    monkeypatch.setattr(client, method, spy)
+    result = await main_mcp_client.call_tool(
+        name="create_cml_node_definition", arguments={"definition_yaml": _VEOS_NODE_DEF_YAML, "update": update}
+    )
+    assert calls[0][0] == "/node_definitions"
+    assert calls[0][1]["id"] == "mcp-test-veos"
+    node_def = NodeDefinition(**result.structured_content)
+    assert node_def.id == "mcp-test-veos"
+    assert node_def.ui.label == "mcp-test-veos"
+
+
+@pytest.mark.mock_only
+@pytest.mark.parametrize("bad_yaml", ["id: [unclosed", "- just\n- a list", "general: {nature: switch}"])
+async def test_create_cml_node_definition_bad_yaml(main_mcp_client: Client[FastMCPTransport], bad_yaml: str):
+    with pytest.raises(ToolError, match="definition_yaml"):
+        await main_mcp_client.call_tool(name="create_cml_node_definition", arguments={"definition_yaml": bad_yaml})
+
+
+@pytest.mark.mock_only
+@pytest.mark.parametrize("update, method", [(False, "post"), (True, "put")])
+async def test_create_cml_image_definition(main_mcp_client: Client[FastMCPTransport], monkeypatch, update: bool, method: str):
+    client = _mock_client()
+    calls = []
+    original = getattr(client, method)
+
+    async def spy(endpoint, data=None, **kwargs):
+        calls.append((endpoint, data))
+        return await original(endpoint, data=data, **kwargs)
+
+    monkeypatch.setattr(client, method, spy)
+    result = await main_mcp_client.call_tool(
+        name="create_cml_image_definition",
+        arguments={
+            "image_id": "mcp-test-veos-img",
+            "node_definition_id": "mcp-test-veos",
+            "label": "mcp-test vEOS",
+            "disk_image": "mcp-test-aboot.qcow2",
+            "disk_image_2": "mcp-test-veos.qcow2",
+            "ram": 4096,
+            "update": update,
+        },
+    )
+    assert calls == [
+        (
+            "/image_definitions",
+            {
+                "id": "mcp-test-veos-img",
+                "node_definition_id": "mcp-test-veos",
+                "label": "mcp-test vEOS",
+                "description": "",
+                "disk_image": "mcp-test-aboot.qcow2",
+                "disk_image_2": "mcp-test-veos.qcow2",
+                "ram": 4096,
+            },
+        )
+    ]
+    image_def = ImageDefinition(**result.structured_content)
+    assert image_def.disk_image == "mcp-test-aboot.qcow2"
+    assert image_def.disk_image_2 == "mcp-test-veos.qcow2"
+
+
+@pytest.mark.mock_only
+async def test_create_cml_image_definition_rejects_bad_disk_name(main_mcp_client: Client[FastMCPTransport]):
+    with pytest.raises(ToolError):
+        await main_mcp_client.call_tool(
+            name="create_cml_image_definition",
+            arguments={"image_id": "x", "node_definition_id": "y", "label": "z", "disk_image": "../etc/passwd"},
+        )

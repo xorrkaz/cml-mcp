@@ -67,6 +67,27 @@
           "format": "string",
           "isSecret": true,
           "name": "PYATS_AUTH_PASS"
+        },
+        {
+          "description": "Comma-separated host names upload_cml_image_from_url may download from (for example drive.google.com,drive.usercontent.google.com). Redirect targets must be listed too. Unset disables the tool.",
+          "isRequired": false,
+          "format": "string",
+          "isSecret": false,
+          "name": "CML_IMAGE_URL_ALLOWED_HOSTS"
+        },
+        {
+          "description": "Directory upload_cml_image_file may read images from. Optional in stdio mode; required for that tool in HTTP mode.",
+          "isRequired": false,
+          "format": "string",
+          "isSecret": false,
+          "name": "CML_IMAGE_UPLOAD_DIR"
+        },
+        {
+          "description": "Directory for temporary files while upload_cml_image_from_url downloads an image (default: system temp directory).",
+          "isRequired": false,
+          "format": "string",
+          "isSecret": false,
+          "name": "CML_IMAGE_DOWNLOAD_DIR"
         }
       ]
     }
