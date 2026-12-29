@@ -150,18 +150,23 @@ def _find_empty_string_enums(schema: object) -> list[str]:
 
 
 @pytest.mark.asyncio
-async def test_tool_input_schemas_have_no_empty_string_enums():
+async def test_tool_input_schemas_have_no_empty_string_enums(monkeypatch):
     """Gemini and strict MCP gateways reject enum values that include \"\"."""
     import importlib
 
     import virl2_client
     from fastmcp import FastMCP
 
-    virl2_client.ClientLibrary = lambda *args, **kwargs: type(
-        "FakeClientLibrary",
-        (),
-        {"check_controller_version": lambda self: "2.10.0"},
-    )()
+    # monkeypatch restores the real ClientLibrary afterwards, so later tests can build a real client.
+    monkeypatch.setattr(
+        virl2_client,
+        "ClientLibrary",
+        lambda *args, **kwargs: type(
+            "FakeClientLibrary",
+            (),
+            {"check_controller_version": lambda self: "2.10.0"},
+        )(),
+    )
 
     module_names = [
         "system",
