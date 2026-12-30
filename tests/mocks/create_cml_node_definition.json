@@ -1,0 +1,60 @@
+{
+  "id": "mcp-test-bogus",
+  "boot": {
+    "timeout": 60
+  },
+  "sim": {
+    "linux_native": {
+      "libvirt_domain_driver": "kvm",
+      "driver": "server",
+      "disk_driver": "virtio",
+      "ram": 512,
+      "cpus": 1,
+      "nic_driver": "virtio",
+      "cpu_limit": 100
+    }
+  },
+  "general": {
+    "nature": "router",
+    "description": "Bogus router for tests",
+    "read_only": false
+  },
+  "configuration": {
+    "generator": {
+      "driver": null
+    }
+  },
+  "device": {
+    "interfaces": {
+      "serial_ports": 1,
+      "physical": [
+        "bogus0",
+        "bogus1"
+      ],
+      "has_loopback_zero": false
+    }
+  },
+  "ui": {
+    "label_prefix": "bogus-",
+    "icon": "router",
+    "label": "mcp-test-bogus",
+    "visible": false
+  },
+  "inherited": {
+    "image": {
+      "ram": true,
+      "cpus": true,
+      "data_volume": true,
+      "boot_disk_size": true,
+      "cpu_limit": true
+    },
+    "node": {
+      "ram": true,
+      "cpus": true,
+      "data_volume": true,
+      "boot_disk_size": true,
+      "cpu_limit": true
+    }
+  },
+  "schema_version": "0.0.1"
+}

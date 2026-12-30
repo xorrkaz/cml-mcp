@@ -25,7 +25,7 @@ USE_MOCKS=false pytest -m live_only tests/           # only live-only
 
 ## Test Results Summary
 
-- **Mock mode**: 14 passed, 11 skipped (live_only tests)
+- **Mock mode**: 188 passed, 15 skipped (live_only tests)
 - **Live mode**: 25 tests run against a real CML 2.9+ server
 
 ## Environment Variables

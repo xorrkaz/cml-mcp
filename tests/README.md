@@ -88,6 +88,8 @@ USE_MOCKS=false pytest -m live_only tests/
 - `CML_PASSWORD` - CML password
 - `CML_VERIFY_SSL` - Verify SSL certificates (default: `true`); set `false` for CML's self-signed certificate
 
+The node definition tests need an admin account. They use a random `mcp-test-…` id and delete the definition afterwards.
+
 Example:
 
 ```bash
@@ -166,7 +168,7 @@ mv .inline-snapshot/external/<hash>.json tests/mocks/get_labs.json
 
 ### Mock-Compatible Tests (14 in mock mode)
 
-- `test_list_tools` - Verify available MCP tools (currently asserts 54)
+- `test_list_tools` - Verify available MCP tools (currently asserts 63)
 - `test_get_cml_labs` - List all labs
 - `test_get_cml_users` - List all users
 - `test_get_cml_groups` - List all groups
@@ -195,6 +197,8 @@ mv .inline-snapshot/external/<hash>.json tests/mocks/get_labs.json
 - `test_get_nodes_for_cml_lab` - Get nodes (creates test lab first)
 - `test_download_lab_topology_live` - Download topology against live server
 - `test_clone_cml_lab_live` - Clone a lab against live server
+- `test_create_and_delete_node_definition_live` - Create a made-up node definition with a random id, then delete it
+- `test_modify_node_definition_live` - Change the RAM and label of a made-up node definition and check that nothing else changed
 
 ## Continuous Integration
 
