@@ -26,14 +26,18 @@ Usage:
   pytest -m live_only tests/test_cml_mcp.py
 """
 
+import copy
 import json
+from collections.abc import AsyncGenerator
 from pathlib import Path
 from unittest.mock import AsyncMock, Mock
+from uuid import uuid4
 
 import pytest
 import yaml
 from fastmcp.client import Client
 from fastmcp.client.transports import FastMCPTransport
+from fastmcp.exceptions import ToolError
 from inline_snapshot import snapshot  # , outsource
 from mcp.types import TextContent
 
@@ -45,6 +49,7 @@ from cml_mcp.cml.simple_webserver.schemas.annotations import (
 )
 from cml_mcp.cml.simple_webserver.schemas.common import DefinitionID, UUID4Type
 from cml_mcp.cml.simple_webserver.schemas.groups import GroupResponse
+from cml_mcp.cml.simple_webserver.schemas.image_definitions import ImageDefinition
 from cml_mcp.cml.simple_webserver.schemas.labs import Lab, LabTitle
 from cml_mcp.cml.simple_webserver.schemas.links import LinkResponse
 from cml_mcp.cml.simple_webserver.schemas.node_definitions import NodeDefinition
@@ -74,7 +79,7 @@ def _to_model(obj, cls):
 async def test_list_tools(main_mcp_client: Client[FastMCPTransport]):
     list_tools = await main_mcp_client.list_tools()
 
-    assert len(list_tools) == snapshot(56)
+    assert len(list_tools) == snapshot(63)
 
 
 async def test_get_cml_labs(main_mcp_client: Client[FastMCPTransport], created_lab: UUID4Type):
@@ -1095,3 +1100,294 @@ async def test_clone_cml_lab_live(main_mcp_client: Client[FastMCPTransport], cre
     # Clean up - delete both labs (source is deleted in fixture)
     del_result = await main_mcp_client.call_tool(name="delete_cml_lab", arguments={"lab_id": cloned_lab_id, "confirm": True})
     assert del_result.data is True
+
+
+# --- Node and image definition tools (node_definitions.py) ------------------------------------------
+
+# A made-up device; it has no image, so it can never boot.
+_BOGUS_NODE_DEF_YAML = """
+id: mcp-test-bogus
+general:
+  nature: router
+  description: Bogus router for tests
+device:
+  interfaces:
+    physical: [bogus0, bogus1]
+    serial_ports: 1
+    has_loopback_zero: false
+ui:
+  label: mcp-test-bogus
+  label_prefix: bogus-
+  icon: router
+  visible: false
+sim:
+  linux_native:
+    libvirt_domain_driver: kvm
+    driver: server
+    disk_driver: virtio
+    nic_driver: virtio
+    ram: 512
+    cpus: 1
+boot:
+  timeout: 60
+configuration:
+  generator:
+    driver: null
+inherited:
+  image: {ram: true, cpus: true, data_volume: true, boot_disk_size: true, cpu_limit: true}
+  node: {ram: true, cpus: true, data_volume: true, boot_disk_size: true, cpu_limit: true}
+"""
+
+
+def _mock_client():
+    from cml_mcp.tools import dependencies
+
+    return dependencies.cml_client
+
+
+def _set_non_admin(monkeypatch) -> None:
+    monkeypatch.setattr(_mock_client(), "is_admin", AsyncMock(return_value=False))
+
+
+@pytest.mark.mock_only
+@pytest.mark.parametrize(
+    "tool_name, arguments",
+    [
+        ("list_cml_uploaded_image_files", {}),
+        ("create_cml_node_definition", {"definition_yaml": _BOGUS_NODE_DEF_YAML}),
+        ("modify_cml_node_definition", {"definition_yaml": _BOGUS_NODE_DEF_YAML}),
+        ("delete_cml_node_definition", {"definition_id": "mcp-test-bogus", "confirm": True}),
+        ("delete_cml_image_definition", {"image_id": "mcp-test-bogus-img", "confirm": True}),
+        ("modify_cml_image_definition", {"image_id": "mcp-test-bogus-img", "ram": 4096}),
+        (
+            "create_cml_image_definition",
+            {"image_id": "mcp-test-bogus-img", "node_definition_id": "mcp-test-bogus", "label": "x", "disk_image": "a.qcow2"},
+        ),
+    ],
+)
+async def test_definition_tools_refuse_non_admin(main_mcp_client: Client[FastMCPTransport], monkeypatch, tool_name: str, arguments: dict):
+    _set_non_admin(monkeypatch)
+    with pytest.raises(ToolError, match="Only CML admin users"):
+        await main_mcp_client.call_tool(name=tool_name, arguments=arguments)
+
+
+@pytest.mark.mock_only
+async def test_list_cml_uploaded_image_files(main_mcp_client: Client[FastMCPTransport]):
+    result = await main_mcp_client.call_tool(name="list_cml_uploaded_image_files", arguments={})
+    assert result.structured_content == {"result": ["mcp-test-disk.qcow2"]}
+
+
+def _spy(monkeypatch, method: str) -> list[tuple[str, dict]]:
+    """Record the (endpoint, body) of every call to a mock client method, and still return the mock's response."""
+    client = _mock_client()
+    calls: list[tuple[str, dict]] = []
+    original = getattr(client, method)
+
+    async def spy(endpoint, data=None, **kwargs):
+        calls.append((endpoint, data))
+        return await original(endpoint, data=data, **kwargs)
+
+    monkeypatch.setattr(client, method, spy)
+    return calls
+
+
+@pytest.mark.mock_only
+@pytest.mark.parametrize("tool_name, method", [("create_cml_node_definition", "post"), ("modify_cml_node_definition", "put")])
+async def test_write_cml_node_definition(main_mcp_client: Client[FastMCPTransport], monkeypatch, tool_name: str, method: str):
+    calls = _spy(monkeypatch, method)
+    result = await main_mcp_client.call_tool(name=tool_name, arguments={"definition_yaml": _BOGUS_NODE_DEF_YAML})
+    assert len(calls) == 1
+    assert calls[0][0] == "/node_definitions"
+    assert calls[0][1]["id"] == "mcp-test-bogus"
+    node_def = NodeDefinition(**result.structured_content)
+    assert node_def.id == "mcp-test-bogus"
+    assert node_def.ui.label == "mcp-test-bogus"
+
+
+@pytest.mark.mock_only
+@pytest.mark.parametrize("tool_name", ["create_cml_node_definition", "modify_cml_node_definition"])
+@pytest.mark.parametrize("bad_yaml", ["id: [unclosed", "- just\n- a list", "general: {nature: switch}", "id: mcp-test-bogus"])
+async def test_node_definition_bad_yaml(main_mcp_client: Client[FastMCPTransport], tool_name: str, bad_yaml: str):
+    with pytest.raises(ToolError, match="definition_yaml"):
+        await main_mcp_client.call_tool(name=tool_name, arguments={"definition_yaml": bad_yaml})
+
+
+@pytest.mark.mock_only
+async def test_create_cml_image_definition(main_mcp_client: Client[FastMCPTransport], monkeypatch):
+    calls = _spy(monkeypatch, "post")
+    result = await main_mcp_client.call_tool(
+        name="create_cml_image_definition",
+        arguments={
+            "image_id": "mcp-test-bogus-img",
+            "node_definition_id": "mcp-test-bogus",
+            "label": "mcp-test Bogus Router",
+            "disk_image": "mcp-test-boot.qcow2",
+            "disk_image_2": "mcp-test-system.qcow2",
+            "ram": 4096,
+        },
+    )
+    assert calls == [
+        (
+            "/image_definitions",
+            {
+                "id": "mcp-test-bogus-img",
+                "node_definition_id": "mcp-test-bogus",
+                "label": "mcp-test Bogus Router",
+                "description": "",
+                "disk_image": "mcp-test-boot.qcow2",
+                "disk_image_2": "mcp-test-system.qcow2",
+                "ram": 4096,
+            },
+        )
+    ]
+    image_def = ImageDefinition(**result.structured_content)
+    assert image_def.disk_image == "mcp-test-boot.qcow2"
+    assert image_def.disk_image_2 == "mcp-test-system.qcow2"
+
+
+@pytest.mark.mock_only
+async def test_create_cml_image_definition_rejects_bad_disk_name(main_mcp_client: Client[FastMCPTransport]):
+    with pytest.raises(ToolError):
+        await main_mcp_client.call_tool(
+            name="create_cml_image_definition",
+            arguments={"image_id": "x", "node_definition_id": "y", "label": "z", "disk_image": "../etc/passwd"},
+        )
+
+
+_STORED_IMAGE_DEF = {
+    "id": "mcp-test-bogus-img",
+    "node_definition_id": "mcp-test-bogus",
+    "label": "mcp-test Bogus Router",
+    "description": "Keep this description",
+    "disk_image": "mcp-test-boot.qcow2",
+    "disk_image_2": "mcp-test-system.qcow2",
+    "pyats": {"username": "keep", "password": "keep"},
+    "ram": 2048,
+    "cpus": None,
+    "read_only": False,
+    "schema_version": "0.0.1",
+}
+
+
+@pytest.mark.mock_only
+@pytest.mark.parametrize(
+    "changes", [{"ram": 4096}, {"description": ""}, {"efi_boot": False, "data_volume": 0}, {"configuration": "hostname r1"}]
+)
+async def test_modify_cml_image_definition_keeps_other_fields(main_mcp_client: Client[FastMCPTransport], monkeypatch, changes: dict):
+    """PUT resets omitted fields, so the tool must send back every stored field it wasn't asked to change."""
+    get = AsyncMock(return_value=dict(_STORED_IMAGE_DEF))
+    monkeypatch.setattr(_mock_client(), "get", get)
+    calls = _spy(monkeypatch, "put")
+    result = await main_mcp_client.call_tool(name="modify_cml_image_definition", arguments={"image_id": "mcp-test-bogus-img"} | changes)
+    get.assert_awaited_once_with("/image_definitions/mcp-test-bogus-img", params={"json": True})
+    assert calls == [("/image_definitions", _STORED_IMAGE_DEF | changes)]
+    assert result.structured_content == _STORED_IMAGE_DEF | changes
+
+
+@pytest.mark.mock_only
+async def test_modify_cml_image_definition_needs_a_change(main_mcp_client: Client[FastMCPTransport], monkeypatch):
+    put = AsyncMock()
+    monkeypatch.setattr(_mock_client(), "put", put)
+    with pytest.raises(ToolError, match="Nothing to change"):
+        await main_mcp_client.call_tool(name="modify_cml_image_definition", arguments={"image_id": "mcp-test-bogus"})
+    put.assert_not_called()
+
+
+_DELETE_DEFINITION_TOOLS = [
+    ("delete_cml_node_definition", "definition_id", "/node_definitions"),
+    ("delete_cml_image_definition", "image_id", "/image_definitions"),
+]
+
+
+@pytest.mark.mock_only
+@pytest.mark.parametrize("tool_name, id_param, endpoint", _DELETE_DEFINITION_TOOLS)
+@pytest.mark.parametrize("definition_id, path", [("mcp-test-bogus", "mcp-test-bogus"), ("mcp-test bogus?x", "mcp-test%20bogus%3Fx")])
+async def test_delete_definition(
+    main_mcp_client: Client[FastMCPTransport], monkeypatch, tool_name: str, id_param: str, endpoint: str, definition_id: str, path: str
+):
+    delete = AsyncMock(return_value=None)
+    monkeypatch.setattr(_mock_client(), "delete", delete)
+    result = await main_mcp_client.call_tool(name=tool_name, arguments={id_param: definition_id, "confirm": True})
+    assert result.data is True
+    delete.assert_awaited_once_with(f"{endpoint}/{path}")
+
+
+@pytest.mark.mock_only
+@pytest.mark.parametrize("tool_name, id_param, endpoint", _DELETE_DEFINITION_TOOLS)
+async def test_delete_definition_requires_confirm(
+    main_mcp_client: Client[FastMCPTransport], monkeypatch, tool_name: str, id_param: str, endpoint: str
+):
+    delete = AsyncMock()
+    monkeypatch.setattr(_mock_client(), "delete", delete)
+    with pytest.raises(ToolError, match="Irreversibly deletes .* mcp-test-bogus.*confirm=true"):
+        await main_mcp_client.call_tool(name=tool_name, arguments={id_param: "mcp-test-bogus"})
+    delete.assert_not_called()
+
+
+async def test_definition_tool_annotations(main_mcp_client: Client[FastMCPTransport]):
+    """Only deleting is destructive."""
+    tools = {tool.name: tool for tool in await main_mcp_client.list_tools()}
+    for kind in ("node", "image"):
+        assert tools[f"create_cml_{kind}_definition"].annotations.destructive_hint is False
+        assert tools[f"modify_cml_{kind}_definition"].annotations.destructive_hint is False
+        assert tools[f"delete_cml_{kind}_definition"].annotations.destructive_hint is True
+
+
+async def _node_definition_ids(client: Client[FastMCPTransport]) -> set[str]:
+    result = await client.call_tool(name="get_cml_node_definitions", arguments={})
+    return {d["id"] for d in result.structured_content["result"]}
+
+
+@pytest.fixture
+async def bogus_node_definition(main_mcp_client: Client[FastMCPTransport]) -> AsyncGenerator[dict, None]:
+    """
+    Create a made-up node definition on the live server and delete it afterwards if the test didn't.
+
+    The id carries 244 random bits and is checked against the server first. Creating uses POST, which refuses an id
+    that exists, and cleanup only runs once the create has succeeded, so an existing definition is never touched.
+    """
+    definition_id = f"mcp-test-{uuid4().hex}{uuid4().hex}"
+    assert definition_id not in await _node_definition_ids(main_mcp_client)
+    body = yaml.safe_load(_BOGUS_NODE_DEF_YAML)
+    body["id"] = definition_id
+    created = await main_mcp_client.call_tool(name="create_cml_node_definition", arguments={"definition_yaml": yaml.safe_dump(body)})
+    try:
+        yield created.structured_content
+    finally:
+        # Don't look it up first: cleanup must still happen if listing fails.
+        try:
+            await main_mcp_client.call_tool(name="delete_cml_node_definition", arguments={"definition_id": definition_id, "confirm": True})
+        except ToolError as e:
+            if "404" not in str(e):  # already deleted by the test
+                raise
+
+
+@pytest.mark.live_only
+async def test_create_and_delete_node_definition_live(main_mcp_client: Client[FastMCPTransport], bogus_node_definition: dict):
+    definition_id = bogus_node_definition["id"]
+    assert NodeDefinition(**bogus_node_definition).ui.label == "mcp-test-bogus"
+    assert definition_id in await _node_definition_ids(main_mcp_client)
+
+    with pytest.raises(ToolError, match="confirm=true"):
+        await main_mcp_client.call_tool(name="delete_cml_node_definition", arguments={"definition_id": definition_id})
+    assert definition_id in await _node_definition_ids(main_mcp_client)
+
+    result = await main_mcp_client.call_tool(name="delete_cml_node_definition", arguments={"definition_id": definition_id, "confirm": True})
+    assert result.data is True
+    assert definition_id not in await _node_definition_ids(main_mcp_client)
+
+
+@pytest.mark.live_only
+async def test_modify_node_definition_live(main_mcp_client: Client[FastMCPTransport], bogus_node_definition: dict):
+    """Change the RAM and label, and check on the server that nothing else changed."""
+    detail_args = {"definition_id": bogus_node_definition["id"]}
+    before = (await main_mcp_client.call_tool(name="get_node_definition_detail", arguments=detail_args)).structured_content
+    assert before["sim"]["linux_native"]["ram"] == 512
+
+    changed = copy.deepcopy(before)
+    changed["sim"]["linux_native"]["ram"] = 1024
+    changed["ui"]["label"] = "mcp-test-bogus-changed"
+    await main_mcp_client.call_tool(name="modify_cml_node_definition", arguments={"definition_yaml": yaml.safe_dump(changed)})
+
+    after = (await main_mcp_client.call_tool(name="get_node_definition_detail", arguments=detail_args)).structured_content
+    assert after == changed

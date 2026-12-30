@@ -166,7 +166,7 @@ This is the most common contribution. The full conventions live in [AGENTS.md](A
 
 4. **Annotate destructive/read-only behavior** in the `@mcp.tool(annotations={...})` block. Use `readOnlyHint`, `destructiveHint`, `idempotentHint`, `title`.
 5. **Destructive tools** (`wipe_*`, `delete_*`) must accept an explicit `confirm: bool = False` parameter and include a `CRITICAL:` line in the docstring. See [Two-stage confirm for destructive tools](#two-stage-confirm-for-destructive-tools) below for the pattern. The `confirm` parameter plus the `CRITICAL:` docstring line are what push the LLM to confirm — so write the docstring clearly.
-6. **Admin-only tools** must gate with `if not await client.is_admin(): raise ValueError(...)`.
+6. **Admin-only tools** must gate with `if not await client.is_admin(): raise ValueError(...)` inside the `try` block, so callers always get a `ToolError`.
 7. **Register the tool** — if you added a new module, add a `register_tools(mcp)` call in `src/cml_mcp/server.py`. Tools inside an existing module are picked up automatically.
 8. **Add a mock fixture** if the tool calls a new CML REST endpoint — see [Recording Mock Responses](#recording-mock-responses).
 9. **Add a test** in `tests/test_cml_mcp.py`. Mark it `@pytest.mark.live_only` if it requires a real CML server.

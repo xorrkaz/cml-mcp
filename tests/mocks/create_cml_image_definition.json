@@ -1,0 +1,9 @@
+{
+  "id": "mcp-test-bogus-img",
+  "node_definition_id": "mcp-test-bogus",
+  "description": "mcp-test image definition",
+  "label": "mcp-test-bogus-img",
+  "read_only": false,
+  "schema_version": "0.0.1",
+  "disk_image": "mcp-test-disk.qcow2"
+}

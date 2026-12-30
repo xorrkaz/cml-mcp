@@ -86,7 +86,7 @@ The easiest way to get started is using `uvx` with Claude Desktop (or other MCP-
 
 ## Available MCP Tools
 
-The server provides 55 MCP tools organized into the following categories:
+The server provides 63 MCP tools organized into the following categories:
 
 ### Lab Management
 
@@ -118,6 +118,16 @@ The server provides 55 MCP tools organized into the following categories:
 - **get_console_log** - Get console output history for a node; optional `console` index selects the serial port (default `0`; Docker-based nodes often use both `0` and `1`)
 - **send_cli_command** - Execute exec/operational-mode CLI commands on running nodes (requires PyATS); optional `console` index selects which serial port to use
 - **send_cli_config_command** - Execute configuration-mode CLI commands on running nodes (requires PyATS); optional `console` index selects which serial port to use
+
+### Node and Image Definitions (admin only)
+
+- **list_cml_uploaded_image_files** - List image files in the drop folder that no image definition uses yet (upload them through the CML UI or `virl2_client`)
+- **create_cml_node_definition** - Create a node definition from YAML
+- **modify_cml_node_definition** - Replace an existing node definition with a complete YAML document
+- **delete_cml_node_definition** - Delete a node definition (requires confirmation)
+- **create_cml_image_definition** - Create an image definition with up to four disks (`disk_image` … `disk_image_4`)
+- **modify_cml_image_definition** - Change an existing image definition; other fields are kept, except `configuration`, which CML resets unless it is supplied again
+- **delete_cml_image_definition** - Delete an image definition; its disk files are kept (requires confirmation)
 
 ### Interface & Link Management
 
@@ -194,6 +204,14 @@ Here are some example prompts to try:
 - "Start all nodes in the lab"
 - "Show me the OSPF neighbors on Router1"
 - "Start a packet capture on the link between the routers"
+
+**Onboarding an Image (admin):**
+
+- "Add the Bogus Router node definition from this YAML to CML"
+- "Which uploaded image files are waiting for an image definition?"
+- "Create a Bogus Router image definition from the two uploaded files, with the boot disk first"
+- "Give the Bogus Router image definition 4 GB of RAM"
+- "Build a one-node lab with the new image and tell me when it reaches the login prompt"
 
 **Complete Workflow Example:**
 

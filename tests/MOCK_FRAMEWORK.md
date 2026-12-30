@@ -57,7 +57,7 @@ The mock framework is implemented in `tests/conftest.py` and consists of:
 
 **Mock-Compatible Tests (14 pass in mock mode)**:
 
-- ✅ test_list_tools (asserts the registered tool count, currently 54)
+- ✅ test_list_tools (asserts the registered tool count, currently 63)
 - ✅ test_get_cml_labs
 - ✅ test_get_cml_users
 - ✅ test_get_cml_groups
@@ -146,6 +146,9 @@ The following mock data files are used:
 | `check_packet_capture_status.json`  | `/labs/{id}/links/{lid}/capture/status`      | Packet capture status   |
 | `get_captured_packet_overview.json` | `/pcap/{key}/packets`                        | Packet capture overview |
 | `download_lab_topology.json`        | `/labs/{id}/topology`                        | Lab topology YAML       |
+| `list_cml_uploaded_image_files.json` | `/list_image_definition_drop_folder`        | Drop-folder image files |
+| `create_cml_node_definition.json`   | `POST`/`PUT /node_definitions`               | Stored node definition  |
+| `create_cml_image_definition.json`  | `POST`/`PUT /image_definitions`              | Stored image definition (the mock echoes the request's fields onto it) |
 
 ## Key Features
 
