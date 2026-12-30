@@ -111,6 +111,15 @@ class TestAclFailClosed:
         mw.acl_load_failed = False
         assert await CustomHttpRequestMiddleware.check_tool_enabled("get_cml_labs", _FakeClient("alice")) is True
 
+    async def test_unknown_username_is_denied_when_per_user_rules_exist(self):
+        import cml_mcp.tools.middleware as mw
+
+        mw.acl_load_failed = False
+        mw.acl_data.clear()
+        mw.acl_data.update({"default_enabled": True, "users": {"alice": {"enabled_tools": None, "disabled_tools": ["delete_cml_lab"]}}})
+        assert await CustomHttpRequestMiddleware.check_tool_enabled("delete_cml_lab", _FakeClient(None)) is False
+        assert await CustomHttpRequestMiddleware.check_tool_enabled("delete_cml_lab", _FakeClient("bob")) is True
+
 
 class TestLoadAclDataFailClosed:
     """load_acl_data() must fail closed on empty/invalid ACL files."""
@@ -140,7 +149,7 @@ class TestLoadAclDataFailClosed:
         mw.load_acl_data()
         assert mw.acl_load_failed is True
 
-    def test_missing_file_continues_without_acls(self, tmp_path, monkeypatch):
+    def test_missing_file_fails_closed(self, tmp_path, monkeypatch):
         import cml_mcp.tools.middleware as mw
         from cml_mcp.settings import settings
 
@@ -148,8 +157,7 @@ class TestLoadAclDataFailClosed:
         monkeypatch.setattr(settings, "cml_mcp_acl_file", str(tmp_path / "does-not-exist.yaml"))
         mw.acl_data.clear()
         mw.load_acl_data()
-        assert mw.acl_load_failed is False
-        assert not mw.acl_data
+        assert mw.acl_load_failed is True
 
     def test_valid_file_loads_successfully(self, tmp_path, monkeypatch):
         import cml_mcp.tools.middleware as mw
@@ -213,10 +221,14 @@ class TestValidateAclDataFailsClosed:
         result = _validate_acl_data({"default_enabled": False, "users": {"admin": {}}})
         assert result == {"default_enabled": False, "users": {"admin": {"enabled_tools": None, "disabled_tools": None}}}
 
-    def test_malformed_single_user_is_skipped_not_fatal(self):
+    def test_malformed_single_user_is_denied_not_fatal(self):
         from cml_mcp.tools.middleware import _validate_acl_data
 
-        result = _validate_acl_data({"default_enabled": True, "users": {"admin": {}, "bad": ["not", "a", "dict"]}})
+        result = _validate_acl_data(
+            {"default_enabled": True, "users": {"admin": {}, "bad": ["not", "a", "dict"], "typo": {"disabled_tools": "x"}}}
+        )
         assert result is not None
         assert "admin" in result["users"]
-        assert "bad" not in result["users"]
+        # An empty allow list denies everything; skipping the user would give them the permissive default.
+        assert result["users"]["bad"]["enabled_tools"] == []
+        assert result["users"]["typo"]["enabled_tools"] == []

@@ -199,7 +199,7 @@ async def _run_cli(ctx: Context, lab_id: UUID4Type, label: str, commands: str, c
     try:
         # CML 2.11+ runs CLI commands server-side over the HTTPS API, which needs no password and no extra network path.
         # Older controllers need PyATS, which logs in to the console server and therefore needs a password.
-        if await _supports_native_cli(client) or not (client.password and client.vclient is not None):
+        if await _supports_native_cli(client) or not client.password:
             return await _send_cli_command_native(client, lab_id, str(label), commands, config_command, console)
         # asyncio.to_thread keeps the blocking PyATS work off the event loop and avoids os.chdir() races.
         return await asyncio.to_thread(_run_cli_command_sync, client, lab_id, label, commands, config_command, console, ctx)

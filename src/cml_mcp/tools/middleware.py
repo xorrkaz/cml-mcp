@@ -41,6 +41,9 @@ from fastmcp.server.dependencies import get_http_headers, get_http_request
 from fastmcp.server.middleware import Middleware, MiddlewareContext
 from fastmcp.tools.base import Tool
 from pydantic import AnyHttpUrl, TypeAdapter, ValidationError
+from starlette.datastructures import Headers
+from starlette.responses import Response
+from starlette.types import ASGIApp, Receive, Scope, Send
 
 from cml_mcp.cml_client import CMLClient
 from cml_mcp.settings import settings
@@ -145,7 +148,8 @@ def _validate_acl_data(raw_acl_data: dict | None) -> dict | None:
     validated_users = {}
     for username, user_config in users.items():
         if not isinstance(user_config, dict):
-            logger.warning("Invalid configuration for user %s in ACLs; skipping user", username)
+            logger.warning("Invalid configuration for user %s in ACLs; denying all tools to this user", username)
+            validated_users[username] = {"enabled_tools": [], "disabled_tools": None}
             continue
 
         enabled_tools = user_config.get("enabled_tools")
@@ -153,10 +157,12 @@ def _validate_acl_data(raw_acl_data: dict | None) -> dict | None:
 
         # Validate tool lists if present
         if enabled_tools is not None and not isinstance(enabled_tools, list):
-            logger.warning("Invalid enabled_tools for user %s in ACLs; skipping user", username)
+            logger.warning("Invalid enabled_tools for user %s in ACLs; denying all tools to this user", username)
+            validated_users[username] = {"enabled_tools": [], "disabled_tools": None}
             continue
         if disabled_tools is not None and not isinstance(disabled_tools, list):
-            logger.warning("Invalid disabled_tools for user %s in ACLs; skipping user", username)
+            logger.warning("Invalid disabled_tools for user %s in ACLs; denying all tools to this user", username)
+            validated_users[username] = {"enabled_tools": [], "disabled_tools": None}
             continue
 
         validated_users[username] = {
@@ -171,13 +177,14 @@ def _validate_acl_data(raw_acl_data: dict | None) -> dict | None:
 
 
 def load_acl_data() -> None:
-    """Load ACL configuration from file if configured. An unreadable, empty or invalid file denies all tools."""
+    """Load ACL configuration from file if configured. A missing, unreadable, empty or invalid file denies all tools."""
     global acl_load_failed
     if settings.cml_mcp_transport != "http" or not settings.cml_mcp_acl_file:
         return
     aclf = Path(settings.cml_mcp_acl_file)
     if not aclf.is_file():
-        logger.warning("ACL file %s does not exist or is not a file. Continuing without ACLs.", aclf)
+        logger.critical("ACL file %s does not exist or is not a file; denying all tools", aclf)
+        acl_load_failed = True
         return
     try:
         with aclf.open("r", encoding="utf-8") as f:
@@ -192,6 +199,38 @@ def load_acl_data() -> None:
         return
     acl_data.update(validated_data)
     acl_load_failed = False
+
+
+class OriginValidationMiddleware:
+    """
+    ASGI middleware that rejects browser requests from origins that are not trusted (DNS-rebinding protection).
+
+    Browsers send Origin on every POST; native MCP clients and mcp-remote do not send it. The Host header is
+    deliberately not used to infer a trusted origin: under DNS rebinding both carry the attacker's name. FastMCP's own
+    guard also checks Host, which rejects a same-machine reverse proxy that forwards its public hostname.
+    """
+
+    _LOOPBACK_HOSTS = {"localhost", "127.0.0.1", "[::1]"}
+
+    def __init__(self, app: ASGIApp, allowed_origins: list[AnyHttpUrl]) -> None:
+        self.app = app
+        self.allowed_origins = {(o.scheme, o.host, o.port) for o in allowed_origins}
+
+    def _is_allowed(self, origin: str) -> bool:
+        try:
+            parsed = _url_adapter.validate_python(origin)
+        except ValidationError:  # Includes the opaque origin "null".
+            return False
+        return parsed.host in self._LOOPBACK_HOSTS or (parsed.scheme, parsed.host, parsed.port) in self.allowed_origins
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] == "http":
+            origin = Headers(scope=scope).get("origin")
+            if origin is not None and not self._is_allowed(origin):
+                logger.warning("Request rejected: Origin %r is not in CML_MCP_ALLOWED_ORIGINS", origin)
+                await Response("Forbidden Origin", status_code=403)(scope, receive, send)
+                return
+        await self.app(scope, receive, send)
 
 
 class CustomHttpRequestMiddleware(Middleware):
@@ -238,6 +277,11 @@ class CustomHttpRequestMiddleware(Middleware):
 
         default_enabled = acl_data["default_enabled"]
         users = acl_data["users"]
+
+        # Without a username (the owner of an API token could not be looked up) per-user rules cannot be applied.
+        if users and not client.username:
+            logger.warning("Denying tool %s: the CML username is unknown, so ACL rules cannot be applied", tool_name)
+            return False
 
         if client.username in users:
             user_config = users[client.username]
@@ -432,11 +476,16 @@ class CustomHttpRequestMiddleware(Middleware):
             try:
                 await request_client.login()
             except Exception as e:
+                await request_client.close()
                 logger.warning("Authentication failed for %s: %s", log_identifier, e)
                 audit("denied", reason="bad_credentials", client_ip=client_ip)
                 raise McpError(code=-31002, message=f"Unauthorized: {str(e)}")
 
             request_client = await cml_client_cache.set(client_cache_key, request_client)
+
+        # The lookup at login is best effort. ACLs need the username, so retry it here rather than deny a cached session forever.
+        if acl_data and request_client.username is None:
+            await request_client.resolve_identity_from_token()
 
         # Store the client in context variable for this request
         _request_client.set(request_client)

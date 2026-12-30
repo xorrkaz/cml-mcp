@@ -30,6 +30,8 @@ This module initializes the FastMCP server and registers all tools from modular 
 import logging
 import os
 
+from starlette.middleware import Middleware as ASGIMiddleware
+
 from cml_mcp.settings import settings
 
 # Import dependencies first to ensure global client initialization happens before other imports
@@ -141,7 +143,9 @@ server_mcp = FastMCP(
 app = None
 if settings.cml_mcp_transport == "http":
     server_mcp.add_middleware(middleware.CustomHttpRequestMiddleware())
-    app = server_mcp.http_app()
+    app = server_mcp.http_app(
+        middleware=[ASGIMiddleware(middleware.OriginValidationMiddleware, allowed_origins=settings.cml_mcp_allowed_origins)]
+    )
 
 # Register all tools from modules
 logger.info("Registering tools...")

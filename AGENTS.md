@@ -59,6 +59,7 @@ Each module exposes a `register_tools(mcp)` function called from `server.py`.
 - **CLI commands** — `send_cli_command` (exec/operational mode) and `send_cli_config_command` (configuration mode) both use PyATS (via `virl2_client.ClPyats`) and share the `_run_cli_command_sync` helper in `tools/cli.py`. `send_cli_config_command` enters configuration mode automatically; omit `configure terminal` / `end`. `label` is the node label, not the UUID. Both tools, plus `get_console_log`, accept an optional `console` integer (default `0`) to select which serial port to use; Docker-based nodes often expose a second console on index `1`. The sync helper serializes CLI operations while it changes the process-wide working directory, and always calls `pylab.cleanup()` in a `finally` block -- `ClPyats` builds a fresh testbed/connection per call and never reuses it, so skipping cleanup leaks an SSH/pty file descriptor per invocation.
 - **Packet capture data** — `get_packet_capture_data` returns a base64-encoded PCAP binary. Decode and save as `.pcap` for Wireshark/tcpdump.
 - **API token auth** — `CML_JWT` (stdio) / `X-Authorization: Bearer <token>` (HTTP) authenticates with a CML API token (JWT) instead of username/password; see `cml_client.py`'s `CMLClient.login()`/`check_authentication()` and `CMLTokenExpiredError`. Mutually exclusive with `CML_USERNAME`/`CML_PASSWORD` in stdio mode (validated at startup in `settings.py`). When the token expires or is revoked mid-session or after a restart, `CMLTokenExpiredError` propagates through each tool's existing generic `except Exception` handler as a `ToolError` with an actionable message — no per-tool changes needed. **Credentials never pass through the LLM:** there is deliberately no tool that accepts a token, password or other credential, and none must be added. Tokens are supplied and rotated only through harness configuration (environment or headers); see INSTALLATION.md "Using CML API Tokens (JWT)".
+- **No blocking I/O on the event loop** — `CMLClient.vclient` (the synchronous `virl2_client` object) is built on first access and makes network calls, so only touch it from a worker thread (`asyncio.to_thread`, as `tools/cli.py` does). Never create it at import or in `CMLClient.__init__`: that stalls every HTTP user and stops a stdio server from starting while CML is down.
 
 ## Environment Variables
 
@@ -71,7 +72,9 @@ Each module exposes a `register_tools(mcp)` function called from `server.py`.
 | `CML_VERIFY_SSL` | No | TLS certificate verification. **Defaults to `true`.** CML ships with a self-signed certificate, so most users must set `false`. **HTTP mode:** authoritative for requests that use the default `CML_URL`; the `X-CML-Verify-SSL` header can only adjust verification for requests that supply their own `X-CML-Server-URL`. |
 | `CML_MCP_TRANSPORT` | No | `http` for HTTP mode (default: `stdio`) |
 | `CML_MCP_ALLOW_UNAUTHENTICATED` | No | HTTP mode only. When `true`, requests without an `X-Authorization` header fall back to `CML_USERNAME`/`CML_PASSWORD` or `CML_JWT`. Default `false` (such requests are rejected). The fallback applies **only** to the statically configured `CML_URL` — requests that supply their own `X-CML-Server-URL` never receive these credentials, preventing exfiltration of the configured identity to a client-chosen server. Lets any client reaching the port act as the configured identity — opt in only for trusted single-tenant deployments. Server logs a warning at startup when active. |
-| `CML_MCP_ACL_FILE` | No | HTTP mode only. Path to the ACL YAML file (see `acl.yaml.example`). |
+| `CML_MCP_BIND` | No | HTTP mode only. Bind address (default `127.0.0.1`; the Docker entrypoint uses `0.0.0.0`). |
+| `CML_MCP_ALLOWED_ORIGINS` | No | HTTP mode only. Comma-separated browser origins to accept; any other `Origin` header gets a 403 (`OriginValidationMiddleware`). Loopback origins and requests without `Origin` are always accepted. |
+| `CML_MCP_ACL_FILE` | No | HTTP mode only. Path to the ACL YAML file (see `acl.yaml.example`). A missing or invalid file denies all tools. |
 | `CML_PCAP_MAX_SIZE_BYTES` | No | Max PCAP size `get_packet_capture_data` will return (default: `67108864`) |
 | `CML_SESSION_TTL` | No | Idle TTL in seconds for cached HTTP sessions (default: `3600`) |
 | `PYATS_USERNAME` | No | Device login username |
@@ -97,7 +100,7 @@ FastMCP ships native OpenTelemetry instrumentation (spans for `tools/call`, `res
 
 ### ACL File (HTTP mode only)
 
-`acl.yaml` lists users with optional `enabled_tools` or `disabled_tools` lists. Users not listed are denied by default when `default_enabled: false`.
+`acl.yaml` lists users with optional `enabled_tools` or `disabled_tools` lists. Users not listed are denied by default when `default_enabled: false`. ACLs must always fail closed: a missing or invalid file, a malformed user entry, or an unknown username (when per-user rules exist) denies access.
 
 ## Development Workflow
 

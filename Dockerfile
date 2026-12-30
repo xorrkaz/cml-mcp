@@ -15,8 +15,7 @@ ENV PYTHONUNBUFFERED=1
 ENV CML_URL=https://cml.host.internal
 ENV CML_MCP_TRANSPORT=stdio
 ENV DEBUG=false
-# This should not need to change.  Just bind mount it if needed.
-ENV CML_MCP_ACL_FILE=/app/acl.yaml
+# To use ACLs, bind mount the file at /app/acl.yaml: entrypoint.sh sets CML_MCP_ACL_FILE when it is present.
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
     openssh-client \

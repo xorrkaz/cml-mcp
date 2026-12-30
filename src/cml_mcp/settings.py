@@ -22,11 +22,26 @@
 # OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF
 # SUCH DAMAGE.
 
+import json
 from enum import StrEnum
 from ipaddress import IPv4Address
+from typing import Annotated, Any
 
-from pydantic import AnyHttpUrl, Field, IPvAnyAddress
-from pydantic_settings import BaseSettings, SettingsConfigDict
+from pydantic import AnyHttpUrl, BeforeValidator, Field, IPvAnyAddress
+from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
+
+
+def _split_url_list(value: Any) -> Any:
+    """Accept a comma-separated list (as documented) or a JSON array; an empty string is an empty list."""
+    if not isinstance(value, str):
+        return value
+    if value.strip().startswith("["):
+        return json.loads(value)
+    return [item.strip() for item in value.split(",") if item.strip()]
+
+
+# NoDecode stops pydantic-settings from requiring JSON before the validator runs.
+UrlList = Annotated[list[AnyHttpUrl], NoDecode, BeforeValidator(_split_url_list)]
 
 
 class TransportEnum(StrEnum):
@@ -65,14 +80,21 @@ class Settings(BaseSettings):
         description="Transport type for the MCP server",
     )
     cml_mcp_bind: IPvAnyAddress = Field(
-        default_factory=lambda: IPv4Address("0.0.0.0"),
-        description="IP address to bind the MCP server when transport is HTTP",
+        default_factory=lambda: IPv4Address("127.0.0.1"),
+        description="IP address to bind the MCP server when transport is HTTP. Use 0.0.0.0 to accept remote clients.",
     )
     cml_mcp_port: int = Field(
         default=9000,
         description="Port to bind the MCP server when transport is HTTP",
     )
-    cml_allowed_urls: list[AnyHttpUrl] = Field(
+    cml_mcp_allowed_origins: UrlList = Field(
+        default_factory=list,
+        description=(
+            "Browser origins (e.g. https://app.example.com) allowed to call the server when transport is HTTP. Loopback origins"
+            " and requests without an Origin header (native MCP clients) are always accepted."
+        ),
+    )
+    cml_allowed_urls: UrlList = Field(
         default_factory=list,
         description="List of allowed CML server URLs when transport is HTTP.  Empty list allows any URL.",
     )

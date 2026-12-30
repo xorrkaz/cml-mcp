@@ -311,7 +311,7 @@ You can either export these directly in your shell or create a `.env` file (reco
 # Set environment variables
 export CML_URL=<URL_OF_CML_SERVER>
 export CML_MCP_TRANSPORT=http
-export CML_MCP_BIND=0.0.0.0  # Optional, defaults to 0.0.0.0
+export CML_MCP_BIND=0.0.0.0  # Accept remote clients; defaults to 127.0.0.1 (this machine only)
 export CML_MCP_PORT=9000     # Optional, defaults to 9000
 
 # Run the server with uvicorn
@@ -323,7 +323,7 @@ Or create a `.env` file with these settings:
 ```sh
 CML_URL=<URL_OF_CML_SERVER>  # Optional in HTTP mode if using X-CML-Server-URL header
 CML_MCP_TRANSPORT=http
-CML_MCP_BIND=0.0.0.0
+CML_MCP_BIND=0.0.0.0  # Accept remote clients; defaults to 127.0.0.1 (this machine only)
 CML_MCP_PORT=9000
 CML_VERIFY_SSL=true  # Default is true; set to false if using a self-signed certificate
 DEBUG=false  # Set to true to enable debug logging
@@ -352,7 +352,7 @@ source .venv/bin/activate
 cml-mcp
 ```
 
-The server will start and listen for plain HTTP connections at `http://0.0.0.0:9000`. For production or shared deployments, place a TLS-terminating reverse proxy (nginx, Caddy, etc.) in front of it before exposing it to clients.
+The server will start and listen for plain HTTP connections on the configured address and port. For production or shared deployments, place a TLS-terminating reverse proxy (nginx, Caddy, etc.) in front of it before exposing it to clients.
 
 ### Authentication in HTTP Mode
 
@@ -529,7 +529,7 @@ docker run -d \
   xorrkaz/cml-mcp:latest
 ```
 
-The Dockerfile sets `CML_MCP_ACL_FILE` to `/app/acl.yaml` by default, so you just need to mount your ACL configuration file to that path.
+The container sets `CML_MCP_ACL_FILE` to `/app/acl.yaml` when something is mounted there, so you just need to mount your ACL configuration file to that path. If you set `CML_MCP_ACL_FILE` yourself, the file must exist: a missing file denies all tools.
 
 ## Access Control Lists (HTTP Mode Only)
 
@@ -547,7 +547,7 @@ Access Control Lists let you control who can do what in your CML environment whe
 
 ### ACL Configuration
 
-If the configured ACL file exists but cannot be parsed, is empty or is invalid, all tools are denied (fail closed).
+ACLs fail closed: if the configured ACL file is missing, cannot be parsed, is empty or is invalid, all tools are denied. A user whose entry is malformed is denied all tools, and so is an API-token user whose CML username cannot be looked up when the file has per-user rules.
 
 To enable ACLs, set the `CML_MCP_ACL_FILE` environment variable to point to your ACL YAML file:
 
@@ -698,6 +698,8 @@ Set `CML_JWT` in the `env` block of the client configuration, and omit `CML_USER
 }
 ```
 
+With Docker, start from the [Docker configuration](#with-cli-command-support-docker) and replace the `CML_USERNAME` and `CML_PASSWORD` entries with `CML_JWT`, both in `args` (`"-e", "CML_JWT"`) and in `env`.
+
 ### HTTP mode: `X-Authorization: Bearer`
 
 Send the token in the `X-Authorization` header with the `Bearer` scheme (via `mcp-remote`, keep the value in an `env` var as shown in [Configuring MCP Clients](#configuring-mcp-clients)):
@@ -803,11 +805,12 @@ For other exporters, sampling, or auto-instrumentation options, see FastMCP's [t
 ### HTTP Transport Mode
 
 - `CML_MCP_TRANSPORT` - Set to `http` for HTTP mode (default: `stdio`)
-- `CML_MCP_BIND` - IP address to bind HTTP server (default: `0.0.0.0`)
+- `CML_MCP_BIND` - IP address to bind HTTP server (default: `127.0.0.1`, this machine only; the Docker image uses `0.0.0.0`). Set `0.0.0.0` to accept remote clients.
+- `CML_MCP_ALLOWED_ORIGINS` - Comma-separated list of browser origins (e.g. `https://app.example.com`) allowed to call the server. Requests with any other `Origin` header get a 403, which protects against DNS rebinding. Loopback origins and clients that send no `Origin` header (native MCP clients, `mcp-remote`) are always accepted.
 - `CML_MCP_PORT` - Port for HTTP server (default: `9000`)
 - `CML_ALLOWED_URLS` - Comma-separated list of allowed CML URLs in HTTP mode (matched on scheme/host/port only)
 - `CML_URL_PATTERN` - Regex pattern for allowed CML URLs, fully matched (`re.fullmatch`) against a canonical `scheme://host:port` origin, so anchor it and include the port (alternative to `CML_ALLOWED_URLS`)
-- `CML_MCP_ACL_FILE` - Path to YAML file for access control lists (tool restrictions per user)
+- `CML_MCP_ACL_FILE` - Path to YAML file for access control lists (tool restrictions per user). A missing or invalid file denies all tools.
 - `CML_PCAP_MAX_SIZE_BYTES` - Maximum packet-capture size `get_packet_capture_data` will return (default: `67108864`, 64 MiB)
 - `CML_SESSION_TTL` - Idle time-to-live (in seconds) for cached CML sessions in HTTP mode (default: `3600`). The timer resets on every request — sessions only expire after this many seconds of inactivity. Expired sessions are closed automatically by a background sweep (every `min(TTL, 300)` seconds), even if never used again. If a cached session's CML token expires mid-use, the server re-authenticates transparently. Lower this value to reclaim resources sooner after users become inactive, or to force re-authentication after credential rotation.
 

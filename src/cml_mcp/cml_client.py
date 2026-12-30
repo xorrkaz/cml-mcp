@@ -26,6 +26,7 @@ import base64
 import json
 import logging
 import os
+import threading
 import uuid
 from typing import Any
 from urllib.parse import urlparse
@@ -79,6 +80,16 @@ class CMLTokenExpiredError(Exception):
     """
 
 
+class CMLUnreachableError(httpx2.RequestError):
+    """Raised when the CML server cannot be contacted at all, with a message the caller can act on."""
+
+    def __init__(self, cause: Exception) -> None:
+        super().__init__(
+            f"Cannot reach the CML server ({type(cause).__name__}: {cause}). Check that the server is up, that CML_URL (or the "
+            "X-CML-Server-URL header) is correct, and that CML_VERIFY_SSL is false if the server uses a self-signed certificate."
+        )
+
+
 def _decode_jwt_payload_unverified(token: str) -> dict:
     """Best-effort, signature-unverified decode of a JWT's payload segment.
 
@@ -126,16 +137,30 @@ class CMLClient:
 
         self.base_url = _validate_host(host.rstrip("/"))
         self.api_base = f"{self.base_url}/api/v0"
-        self.vclient = virl2_client.ClientLibrary(
-            host,
-            username,
-            password,
-            jwtoken=jwt,  # Without it virl2_client prompts on stdin when there is no username.
-            ssl_verify=verify_ssl,
-            client_type=MCP_CLIENT_IDENTIFIER,
-        )
+        self._vclient: virl2_client.ClientLibrary | None = None
+        self._vclient_lock = threading.Lock()
         self.client = httpx2.AsyncClient(verify=verify_ssl, timeout=API_TIMEOUT, follow_redirects=False)
         self.client.headers.update({"X-CML-CLIENT": MCP_CLIENT_IDENTIFIER})
+
+    @property
+    def vclient(self) -> virl2_client.ClientLibrary:
+        """
+        The virl2_client library object, created on first use.
+
+        Creating it makes blocking network calls, so only access this from a worker thread. Creating it in
+        __init__ would stall the event loop in HTTP mode and stop a stdio server from starting while CML is down.
+        """
+        with self._vclient_lock:
+            if self._vclient is None:
+                self._vclient = virl2_client.ClientLibrary(
+                    self.base_url,
+                    self.username,
+                    self.password,
+                    jwtoken=self.jwt,  # Without it virl2_client prompts on stdin when there is no username.
+                    ssl_verify=self.verify_ssl,
+                    client_type=MCP_CLIENT_IDENTIFIER,
+                )
+            return self._vclient
 
     @property
     def token(self) -> str | None:
@@ -153,13 +178,16 @@ class CMLClient:
         """
         GET /api/v0/authok using the currently set self.token.
         Raises httpx2.HTTPStatusError (401 if the token is invalid/expired/revoked)
-        or httpx2.RequestError on transport failures.
+        or CMLUnreachableError on transport failures.
         """
         url = f"{self.base_url}/api/v0/authok"
-        resp = await self.client.get(url)
+        try:
+            resp = await self.client.get(url)
+        except httpx2.RequestError as e:
+            raise CMLUnreachableError(e) from e
         resp.raise_for_status()
 
-    async def _resolve_identity_from_token(self) -> None:
+    async def resolve_identity_from_token(self) -> None:
         """
         Best-effort resolution of self.username from the current bearer token when no
         username was supplied (pure API-token auth). This keeps username-keyed features
@@ -220,7 +248,7 @@ class CMLClient:
                 self.needs_reauth = True
                 logger.exception("Failed to validate CML API token")
                 raise
-            await self._resolve_identity_from_token()
+            await self.resolve_identity_from_token()
             logger.info("Activated CML API token for authentication")
             return
 
@@ -234,6 +262,10 @@ class CMLClient:
             self.token = resp.json()
             self.needs_reauth = False
             logger.info("Authenticated with CML API")
+        except httpx2.RequestError as e:
+            logger.exception("Failed to reach the CML API")
+            self.needs_reauth = True
+            raise CMLUnreachableError(e) from e
         except Exception as e:
             logger.exception("Failed to authenticate with CML API")
             self.needs_reauth = True
