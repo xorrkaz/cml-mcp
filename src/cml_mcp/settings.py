@@ -52,8 +52,8 @@ class Settings(BaseSettings):
         default=None,
         description=(
             "CML API token (JWT) used instead of CML_USERNAME/CML_PASSWORD. "
-            "Mutually exclusive with CML_USERNAME/CML_PASSWORD. Can be replaced at runtime via the "
-            "'set_cml_jwt' MCP tool without restarting the server."
+            "Mutually exclusive with CML_USERNAME/CML_PASSWORD. Set it in the MCP client/harness "
+            "configuration; to rotate it, update the configuration and restart the server."
         ),
     )
     cml_verify_ssl: bool = Field(

@@ -79,7 +79,7 @@ def _to_model(obj, cls):
 async def test_list_tools(main_mcp_client: Client[FastMCPTransport]):
     list_tools = await main_mcp_client.list_tools()
 
-    assert len(list_tools) == snapshot(63)
+    assert len(list_tools) == snapshot(62)
 
 
 async def test_get_cml_labs(main_mcp_client: Client[FastMCPTransport], created_lab: UUID4Type):

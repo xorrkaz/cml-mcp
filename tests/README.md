@@ -168,7 +168,7 @@ mv .inline-snapshot/external/<hash>.json tests/mocks/get_labs.json
 
 ### Mock-Compatible Tests (14 in mock mode)
 
-- `test_list_tools` - Verify available MCP tools (currently asserts 63)
+- `test_list_tools` - Verify available MCP tools (currently asserts 62)
 - `test_get_cml_labs` - List all labs
 - `test_get_cml_users` - List all users
 - `test_get_cml_groups` - List all groups

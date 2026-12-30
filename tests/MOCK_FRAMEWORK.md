@@ -57,7 +57,7 @@ The mock framework is implemented in `tests/conftest.py` and consists of:
 
 **Mock-Compatible Tests (14 pass in mock mode)**:
 
-- ✅ test_list_tools (asserts the registered tool count, currently 63)
+- ✅ test_list_tools (asserts the registered tool count, currently 62)
 - ✅ test_get_cml_labs
 - ✅ test_get_cml_users
 - ✅ test_get_cml_groups

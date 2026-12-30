@@ -86,7 +86,7 @@ The easiest way to get started is using `uvx` with Claude Desktop (or other MCP-
 
 ## Available MCP Tools
 
-The server provides 63 MCP tools organized into the following categories:
+The server provides 62 MCP tools organized into the following categories:
 
 ### Lab Management
 
@@ -173,10 +173,6 @@ The server provides 63 MCP tools organized into the following categories:
 - **get_cml_status** - Get system health indicators
 - **get_cml_statistics** - Get resource usage and lab/node/link counts
 - **get_cml_licensing_details** - Get licensing information and limits
-
-### Authentication
-
-- **set_cml_jwt** - Replace the CML API token used for the current session with a new one, without restarting the MCP server (recovers from a token that expired mid-session or after a restart)
 
 ## Usage
 

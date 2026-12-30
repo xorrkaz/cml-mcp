@@ -124,10 +124,6 @@ class CMLClient:
         self.admin = None
         self.needs_reauth = False
 
-        # HTTP-only: cache key and key suffix this client is stored under (set by middleware, used by set_cml_jwt).
-        self._cache_key: str | None = None
-        self._cache_key_suffix: str | None = None
-
         self.base_url = _validate_host(host.rstrip("/"))
         self.api_base = f"{self.base_url}/api/v0"
         self.vclient = virl2_client.ClientLibrary(
@@ -213,8 +209,9 @@ class CMLClient:
                 if e.response.status_code == 401:
                     raise CMLTokenExpiredError(
                         "The configured CML API token is invalid, expired, or has been revoked. Obtain a new "
-                        "token from CML and either call the 'set_cml_jwt' tool to update the running session "
-                        "without restarting, or set a new CML_JWT and restart the MCP server."
+                        "token from CML and update it in your MCP client configuration (the CML_JWT environment "
+                        "variable in stdio mode, then restart the MCP server; or the X-Authorization: Bearer header "
+                        "in HTTP mode, then reconnect the MCP client)."
                     ) from e
                 logger.exception("Failed to validate CML API token")
                 raise
@@ -241,22 +238,6 @@ class CMLClient:
             logger.exception("Failed to authenticate with CML API")
             self.needs_reauth = True
             raise e
-
-    async def set_jwt(self, new_token: str) -> None:
-        """
-        Replace the API token used for authentication with a new one and validate it
-        immediately, without restarting the process or reconnecting the client.
-
-        Lets a caller (e.g. the 'set_cml_jwt' MCP tool) recover from a mid-session or
-        post-restart token expiry by supplying a fresh CML API token (JWT).
-        Raises CMLTokenExpiredError if the new token itself is rejected by the server.
-        """
-        self.jwt = new_token
-        self.token = None
-        self.username = None
-        self.admin = None
-        self.needs_reauth = False
-        await self.login()
 
     async def check_authentication(self) -> None:
         """

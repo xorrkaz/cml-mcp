@@ -110,9 +110,7 @@ def token_cache_key(jwt: str, cache_key_suffix: str) -> str:
     """
     Build the cml_client_cache key for a token-authenticated client.
 
-    Shared between on_request() (initial caching) and the set_cml_jwt tool
-    (re-keying after set_jwt() rotates a cached client's credentials in place),
-    so both sides always agree on the exact key format.
+    The key is derived from a hash of the token, so the raw token is never stored as a cache key.
     """
     token_hash = hashlib.sha256(jwt.encode()).hexdigest()
     return f"token:{token_hash}:{cache_key_suffix}"
@@ -438,11 +436,6 @@ class CustomHttpRequestMiddleware(Middleware):
                 audit("denied", reason="bad_credentials", client_ip=client_ip)
                 raise McpError(code=-31002, message=f"Unauthorized: {str(e)}")
 
-            # Remember the key/suffix this client is cached under so set_cml_jwt can
-            # re-key it (rather than mutate it in place under its original key) after
-            # rotating its credentials -- see ThreadSafeCache.rekey().
-            request_client._cache_key = client_cache_key
-            request_client._cache_key_suffix = cache_key_suffix
             request_client = await cml_client_cache.set(client_cache_key, request_client)
 
         # Store the client in context variable for this request

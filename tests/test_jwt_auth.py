@@ -4,9 +4,8 @@
 """Unit tests for the CML JWT (API token) authentication feature:
 
 - settings.validate_stdio_auth  -- CML_JWT vs CML_USERNAME/CML_PASSWORD mutual exclusion
-- cml_client._decode_jwt_payload_unverified / login() / set_jwt() / identity resolution
+- cml_client._decode_jwt_payload_unverified / login() / identity resolution
 - middleware.token_cache_key    -- token-auth cache key format
-- cache.ThreadSafeCache.rekey / _sweep_once -- runtime re-key + background eviction
 """
 
 import base64
@@ -18,7 +17,6 @@ import pytest
 
 from cml_mcp.cml_client import CMLTokenExpiredError, _decode_jwt_payload_unverified
 from cml_mcp.settings import validate_stdio_auth
-from cml_mcp.tools.cache import CacheEntry, ThreadSafeCache
 from cml_mcp.tools.middleware import token_cache_key
 
 
@@ -30,19 +28,6 @@ def _make_jwt(claims: dict) -> str:
         return base64.urlsafe_b64encode(raw).rstrip(b"=").decode()
 
     return f"{_seg({'alg': 'none'})}.{_seg(claims)}.sig"
-
-
-class _FakeCachedClient:
-    """Minimal stand-in for a cached CMLClient: only needs an awaitable close()."""
-
-    def __init__(self, raise_on_close: bool = False) -> None:
-        self.closed = False
-        self._raise_on_close = raise_on_close
-
-    async def close(self) -> None:
-        self.closed = True
-        if self._raise_on_close:
-            raise RuntimeError("close failed")
 
 
 # --------------------------------------------------------------------------- #
@@ -110,51 +95,6 @@ class TestTokenCacheKey:
         assert token_cache_key("t1", "s") != token_cache_key("t2", "s")
 
 
-# --------------------------------------------------------------------------- #
-# cache.ThreadSafeCache.rekey
-# --------------------------------------------------------------------------- #
-class TestRekey:
-    async def test_moves_entry_without_closing_client(self):
-        cache = ThreadSafeCache(ttl=3600)
-        client = _FakeCachedClient()
-        cache._cache["old"] = CacheEntry(value=client)
-
-        await cache.rekey("old", "new")
-
-        assert "old" not in cache._cache
-        assert cache._cache["new"].value is client
-        assert client.closed is False
-
-    async def test_noop_when_old_key_absent(self):
-        cache = ThreadSafeCache(ttl=3600)
-        await cache.rekey("missing", "new")  # must not raise
-        assert cache._cache == {}
-
-    async def test_noop_when_keys_equal(self):
-        cache = ThreadSafeCache(ttl=3600)
-        client = _FakeCachedClient()
-        cache._cache["k"] = CacheEntry(value=client)
-        await cache.rekey("k", "k")
-        assert cache._cache["k"].value is client
-        assert client.closed is False
-
-    async def test_displaced_entry_at_new_key_is_closed(self):
-        cache = ThreadSafeCache(ttl=3600)
-        moved = _FakeCachedClient()
-        displaced = _FakeCachedClient()
-        cache._cache["old"] = CacheEntry(value=moved)
-        cache._cache["new"] = CacheEntry(value=displaced)
-
-        await cache.rekey("old", "new")
-
-        assert cache._cache["new"].value is moved
-        assert displaced.closed is True
-        assert moved.closed is False
-
-
-# --------------------------------------------------------------------------- #
-# cache.ThreadSafeCache._sweep_once
-# --------------------------------------------------------------------------- #
 def _jwt_client(cls, handler, *, jwt: str):
     """Build a real CMLClient wired to an httpx2 MockTransport, configured for JWT auth."""
     client = cls.__new__(cls)
@@ -219,29 +159,5 @@ class TestJwtLogin:
             assert client.token == jwt
             assert client.username is None
             assert not any("/users/" in p for p in paths)
-        finally:
-            await client.client.aclose()
-
-    async def test_set_jwt_swaps_and_validates_new_token(self, real_cml_client_class):
-        old = _make_jwt({"sub": str(uuid.uuid4())})
-        new = _make_jwt({"sub": str(uuid.uuid4())})
-        client = _jwt_client(real_cml_client_class, _identity_handler([]), jwt=old)
-        try:
-            await client.set_jwt(new)
-            assert client.jwt == new
-            assert client.token == new
-            assert client.needs_reauth is False
-        finally:
-            await client.client.aclose()
-
-    async def test_set_jwt_rejected_token_raises(self, real_cml_client_class):
-        old = _make_jwt({"sub": str(uuid.uuid4())})
-        bad = _make_jwt({"sub": str(uuid.uuid4())})
-        client = _jwt_client(real_cml_client_class, _identity_handler([], authok_status=401), jwt=old)
-        try:
-            with pytest.raises(CMLTokenExpiredError):
-                await client.set_jwt(bad)
-            assert client.token is None
-            assert client.needs_reauth is True
         finally:
             await client.client.aclose()

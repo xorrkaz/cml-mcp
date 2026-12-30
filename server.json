@@ -41,7 +41,7 @@
           "name": "CML_PASSWORD"
         },
         {
-          "description": "CML API token (JWT) used instead of CML_USERNAME/CML_PASSWORD. Mutually exclusive with them; required if they are not set. Can be replaced at runtime via the set_cml_jwt tool without restarting.",
+          "description": "CML API token (JWT) used instead of CML_USERNAME/CML_PASSWORD. Mutually exclusive with them; required if they are not set. Supply it through the MCP client configuration; to rotate it, update the configuration and restart the server.",
           "isRequired": false,
           "format": "string",
           "isSecret": true,

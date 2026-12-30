@@ -19,6 +19,7 @@ This guide will help you set up the CML MCP server so you can control Cisco Mode
   - [Running the HTTP Server](#running-the-http-server)
   - [Configuring MCP Clients](#configuring-mcp-clients)
   - [Docker with HTTP](#docker-with-http-transport)
+- [Using CML API Tokens (JWT)](#using-cml-api-tokens-jwt)
 - [Observability (OpenTelemetry)](#observability-opentelemetry)
 
 ## Requirements
@@ -672,6 +673,58 @@ If credentials appear corrupted, you are likely hitting the Cursor / Windows Cla
 
 `mcp-remote` requires Node.js 18 or later. Run `node --version` to check. Claude Desktop uses your system Node, even if a newer version is installed via a version manager.
 
+## Using CML API Tokens (JWT)
+
+Instead of a username and password, you can authenticate with a CML API token (JWT; CML 2.11 or newer). Tokens are created in CML under **Settings > API Tokens** (or via `POST /api/v0/access_tokens`). They are revocable and expire, so they are a better fit for long-running agents than a password.
+
+**Credentials are configured only in your MCP client/agent configuration (environment variables or HTTP headers). The server deliberately offers no tool for supplying or changing credentials, so a token never passes through the LLM or the conversation.** Do not paste tokens into chat.
+
+### stdio mode: `CML_JWT`
+
+Set `CML_JWT` in the `env` block of the client configuration, and omit `CML_USERNAME`/`CML_PASSWORD` (the server refuses to start if both, or neither, are set):
+
+```json
+{
+  "mcpServers": {
+    "Cisco Modeling Labs CML": {
+      "command": "uvx",
+      "args": ["cml-mcp"],
+      "env": {
+        "CML_URL": "<URL_OF_CML_SERVER>",
+        "CML_JWT": "<CML_API_TOKEN>"
+      }
+    }
+  }
+}
+```
+
+### HTTP mode: `X-Authorization: Bearer`
+
+Send the token in the `X-Authorization` header with the `Bearer` scheme (via `mcp-remote`, keep the value in an `env` var as shown in [Configuring MCP Clients](#configuring-mcp-clients)):
+
+```json
+{
+  "mcpServers": {
+    "Cisco Modeling Labs CML": {
+      "command": "npx",
+      "args": ["-y", "mcp-remote", "https://<server_host>/mcp", "--header", "X-Authorization:${CML_AUTH_HEADER}"],
+      "env": {
+        "CML_AUTH_HEADER": "Bearer <CML_API_TOKEN>"
+      }
+    }
+  }
+}
+```
+
+Clients with native HTTP support can set the same header directly, e.g. `"headers": {"X-Authorization": "Bearer <CML_API_TOKEN>"}`.
+
+### Rotating or replacing a token
+
+When a token expires or is revoked, tool calls fail with an error saying so. Create a new token in CML, and update your client configuration:
+
+- **stdio mode:** change `CML_JWT`, then restart the MCP server (usually by restarting the client).
+- **HTTP mode:** change the `X-Authorization` header, then reconnect the client if it only reads its configuration at startup. The server does not need a restart. It caches sessions by credential, so the new one (token or password) gets a new session, and the old session is closed after `CML_SESSION_TTL` seconds without use.
+
 ## Observability (OpenTelemetry)
 
 `cml-mcp` can export a trace span for every tool call, so you can see request latency and failures in an observability backend like Jaeger, Grafana Tempo, or Datadog. It's off by default and adds no overhead until you turn it on.
@@ -733,7 +786,7 @@ For other exporters, sampling, or auto-instrumentation options, see FastMCP's [t
 
   > **HTTP mode:** `CML_USERNAME` and `CML_PASSWORD` are *optional* and act as fallback credentials when an incoming request omits the `X-Authorization` header (and only when `CML_MCP_ALLOW_UNAUTHENTICATED=true`). The fallback applies **only** to the statically configured `CML_URL`; a request that supplies its own `X-CML-Server-URL` is never given these credentials, so the configured identity cannot be exfiltrated to a client-chosen server. Leave them unset unless you intentionally want any unauthenticated client to assume those credentials.
 
-- `CML_JWT` - CML API token (JWT), used **instead of** `CML_USERNAME`/`CML_PASSWORD`. Mutually exclusive with them: in stdio mode the server refuses to start if both are set, or if neither is set. Obtain a token via CML's Settings > API Tokens (or the `POST /api/v0/access_tokens` API), then set `CML_JWT` to the raw token value. Recommended for long-running agent sessions since it survives MCP server restarts without requiring a password. If the token expires or is revoked, tool calls fail with a clear error instructing you to obtain a new token; you can then either call the `set_cml_jwt` MCP tool to update the running session in place (no restart required), or set a new `CML_JWT` and restart the server. CML API tokens require CML 2.11 or newer. The CLI tools (`send_cli_command`, `send_cli_config_command`) use the CML `/cli` API when authenticating with a token only, which also needs CML 2.11+; with username/password they use PyATS and work on older releases.
+- `CML_JWT` - CML API token (JWT), used **instead of** `CML_USERNAME`/`CML_PASSWORD`. Mutually exclusive with them: in stdio mode the server refuses to start if both are set, or if neither is set. Obtain a token via CML's Settings > API Tokens (or the `POST /api/v0/access_tokens` API), then set `CML_JWT` to the raw token value. Recommended for long-running agent sessions since it survives MCP server restarts without requiring a password. If the token expires or is revoked, tool calls fail with a clear error instructing you to obtain a new token; set a new `CML_JWT` in your client configuration and restart the server (see [Using CML API Tokens (JWT)](#using-cml-api-tokens-jwt)). Credentials are never accepted through tool calls. CML API tokens require CML 2.11 or newer. The CLI tools (`send_cli_command`, `send_cli_config_command`) use the CML `/cli` API when authenticating with a token only, which also needs CML 2.11+; with username/password they use PyATS and work on older releases.
 
   > **HTTP mode:** `CML_JWT` is *optional* and, like `CML_USERNAME`/`CML_PASSWORD`, only used as fallback-identity credentials when `CML_MCP_ALLOW_UNAUTHENTICATED=true`. Per-request token auth is provided via `X-Authorization: Bearer <token>` instead (see [HTTP Transport Mode](#http-transport-mode) above).
 
