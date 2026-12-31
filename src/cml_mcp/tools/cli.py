@@ -44,7 +44,8 @@ from cml_mcp.cml.simple_webserver.schemas.common import UUID4Type
 from cml_mcp.cml.simple_webserver.schemas.nodes import NodeLabel
 from cml_mcp.cml_client import CMLClient
 from cml_mcp.tools.dependencies import _pyats_auth_pass, _pyats_password, _pyats_username, get_cml_client_dep
-from cml_mcp.tools.errors import sanitize_http_error
+from cml_mcp.tools.errors import sanitize_http_error, shorten, to_tool_error
+from cml_mcp.tools.results import partial_list
 from cml_mcp.types import ConsoleLogOutput
 
 logger = logging.getLogger("cml-mcp.tools.cli")
@@ -217,7 +218,8 @@ async def _run_cli(ctx: Context, lab_id: UUID4Type, label: str, commands: str, c
         raise
     except Exception as e:
         logger.exception("Error sending CLI command to node %s in lab %s", label, lab_id)
-        raise ToolError(e) from e
+        # PyATS and virl2_client explain device and lab problems in their exception text, which the caller needs.
+        raise ToolError(f"CLI command failed ({type(e).__name__}): {shorten(str(e))}") from e
 
 
 def register_tools(mcp: FastMCP) -> None:
@@ -230,13 +232,15 @@ def register_tools(mcp: FastMCP) -> None:
         lab_id: UUID4Type,
         node_id: UUID4Type,
         console: Console = 0,
+        max_entries: Annotated[int, Field(ge=1, le=10000, description="Return only this many of the most recent log entries.")] = 200,
     ) -> list[ConsoleLogOutput]:
         """
         Get the console output history for a node by lab and node UUID. The node must be started.
 
         Returns log entries (time in ms since start + message) from the selected serial console
         (default 0). Some nodes (e.g. Docker-based) expose multiple consoles -- use console=1 for
-        the second port. Useful for boot troubleshooting and verifying CLI command results.
+        the second port. Returns the most recent max_entries entries (default 200); a note says when
+        older ones were left out. Useful for boot troubleshooting and verifying CLI command results.
 
         Examples:
         - "Show me the console output for router R1"
@@ -254,7 +258,7 @@ def register_tools(mcp: FastMCP) -> None:
             raise sanitize_http_error(e) from e
         except Exception as e:
             logger.exception("Error getting console log for node %s in lab %s", node_id, lab_id)
-            raise ToolError(e) from e
+            raise to_tool_error(e) from e
         lines = re.split(r"\r?\n", resp)
         for line in lines:
             if not line.startswith("|"):
@@ -264,6 +268,9 @@ def register_tools(mcp: FastMCP) -> None:
                 continue
             _, log_time, msg = line.split("|", 2)
             return_lines.append(ConsoleLogOutput(time=int(log_time), message=msg))
+        if len(return_lines) > max_entries:
+            note = f"Showing the last {max_entries} of {len(return_lines)} log entries. Raise max_entries to see older ones."
+            return partial_list(return_lines[-max_entries:], note)
         return return_lines
 
     @mcp.tool(

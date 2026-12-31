@@ -41,7 +41,7 @@ from cml_mcp.cml.simple_webserver.schemas.image_definitions import ImageDefiniti
 from cml_mcp.cml.simple_webserver.schemas.node_definitions import NodeDefinition
 from cml_mcp.cml_client import CMLClient
 from cml_mcp.tools.dependencies import get_cml_client_dep
-from cml_mcp.tools.errors import sanitize_http_error, sanitize_response_validation_error
+from cml_mcp.tools.errors import sanitize_http_error, sanitize_response_validation_error, to_tool_error
 from cml_mcp.tools.model_helpers import build_payload, field_from
 from cml_mcp.tools.params import Confirm
 from cml_mcp.types import SuperSimplifiedNodeDefinitionResponse
@@ -113,7 +113,7 @@ def register_tools(mcp: FastMCP) -> None:  # noqa: C901
             raise sanitize_response_validation_error(e, "get_cml_node_definitions") from e
         except Exception as e:
             logger.exception("Error getting CML node definitions")
-            raise ToolError(e) from e
+            raise to_tool_error(e) from e
 
     @mcp.tool(
         annotations={
@@ -142,7 +142,7 @@ def register_tools(mcp: FastMCP) -> None:  # noqa: C901
             raise sanitize_response_validation_error(e, "get_node_definition_detail") from e
         except Exception as e:
             logger.exception("Error getting node definition detail for %s", definition_id)
-            raise ToolError(e) from e
+            raise to_tool_error(e) from e
 
     @mcp.tool(
         annotations={
@@ -171,7 +171,7 @@ def register_tools(mcp: FastMCP) -> None:  # noqa: C901
             raise sanitize_http_error(e) from e
         except Exception as e:
             logger.exception("Error listing uploaded image files")
-            raise ToolError(e) from e
+            raise to_tool_error(e) from e
 
     # Source schema: NodeDefinition (cml/simple_webserver/schemas/node_definitions.py)
     # Not flattened: the definition is deeply nested (device, sim, boot, ui, configuration, inherited),
@@ -216,7 +216,7 @@ def register_tools(mcp: FastMCP) -> None:  # noqa: C901
             raise sanitize_response_validation_error(e, "create_cml_node_definition") from e
         except Exception as e:
             logger.exception("Error creating node definition")
-            raise ToolError(e) from e
+            raise to_tool_error(e) from e
 
     # Source schema: NodeDefinition. Takes the whole document, for the same reason as create_cml_node_definition.
     @mcp.tool(
@@ -257,7 +257,7 @@ def register_tools(mcp: FastMCP) -> None:  # noqa: C901
             raise sanitize_response_validation_error(e, "modify_cml_node_definition") from e
         except Exception as e:
             logger.exception("Error modifying node definition %s", body["id"])
-            raise ToolError(e) from e
+            raise to_tool_error(e) from e
 
     @mcp.tool(
         annotations={
@@ -295,7 +295,7 @@ def register_tools(mcp: FastMCP) -> None:  # noqa: C901
             raise sanitize_http_error(e) from e
         except Exception as e:
             logger.exception("Error deleting node definition %s", definition_id)
-            raise ToolError(e) from e
+            raise to_tool_error(e) from e
 
     # Source schema: ImageDefinition (cml/simple_webserver/schemas/image_definitions.py)
     # Exposed: id (as image_id), node_definition_id, label, disk_image, disk_image_2, disk_image_3, disk_image_4,
@@ -382,7 +382,7 @@ def register_tools(mcp: FastMCP) -> None:  # noqa: C901
             raise sanitize_response_validation_error(e, "create_cml_image_definition") from e
         except Exception as e:
             logger.exception("Error creating image definition %s", image_id)
-            raise ToolError(e) from e
+            raise to_tool_error(e) from e
 
     # Source schema: ImageDefinition (cml/simple_webserver/schemas/image_definitions.py)
     # Exposed: id (as image_id), node_definition_id, label, description, docker_tag, sha256, efi_boot, ram, cpus, cpu_limit,
@@ -462,7 +462,7 @@ def register_tools(mcp: FastMCP) -> None:  # noqa: C901
             raise sanitize_response_validation_error(e, "modify_cml_image_definition") from e
         except Exception as e:
             logger.exception("Error modifying image definition %s", image_id)
-            raise ToolError(e) from e
+            raise to_tool_error(e) from e
 
     @mcp.tool(
         annotations={
@@ -498,4 +498,4 @@ def register_tools(mcp: FastMCP) -> None:  # noqa: C901
             raise sanitize_http_error(e) from e
         except Exception as e:
             logger.exception("Error deleting image definition %s", image_id)
-            raise ToolError(e) from e
+            raise to_tool_error(e) from e

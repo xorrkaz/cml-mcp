@@ -37,7 +37,7 @@ from pydantic import SerializeAsAny, ValidationError
 from cml_mcp.cml.simple_webserver.schemas.common import UUID4Type
 from cml_mcp.cml.simple_webserver.schemas.links import LinkConditionConfiguration, LinkCreate, LinkResponse
 from cml_mcp.tools.dependencies import get_cml_client_dep
-from cml_mcp.tools.errors import sanitize_http_error, sanitize_response_validation_error
+from cml_mcp.tools.errors import sanitize_http_error, sanitize_response_validation_error, to_tool_error
 from cml_mcp.tools.model_helpers import build_payload, field_from
 
 logger = logging.getLogger("cml-mcp.tools.links")
@@ -82,7 +82,7 @@ def register_tools(mcp: FastMCP) -> None:
             raise sanitize_http_error(e) from e
         except Exception as e:
             logger.exception("Error creating link between %s and %s", src_int, dst_int)
-            raise ToolError(e) from e
+            raise to_tool_error(e) from e
 
     @mcp.tool(
         annotations={
@@ -111,7 +111,7 @@ def register_tools(mcp: FastMCP) -> None:
             raise sanitize_response_validation_error(e, "get_all_links_for_lab") from e
         except Exception as e:
             logger.exception("Error getting links for lab %s", lab_id)
-            raise ToolError(e) from e
+            raise to_tool_error(e) from e
 
     # Source schema: LinkConditionConfiguration (cml/simple_webserver/schemas/links.py)
     # Exposed: enabled, bandwidth, latency, delay_corr, limit, loss, loss_corr, gap, duplicate,
@@ -177,7 +177,7 @@ def register_tools(mcp: FastMCP) -> None:
             raise sanitize_http_error(e) from e
         except Exception as e:
             logger.exception("Error conditioning link %s in lab %s", link_id, lab_id)
-            raise ToolError(e) from e
+            raise to_tool_error(e) from e
 
     @mcp.tool(
         annotations={
@@ -204,7 +204,7 @@ def register_tools(mcp: FastMCP) -> None:
             raise sanitize_http_error(e) from e
         except Exception as e:
             logger.exception("Error starting CML link %s in lab %s", link_id, lab_id)
-            raise ToolError(e) from e
+            raise to_tool_error(e) from e
 
     @mcp.tool(
         annotations={
@@ -231,7 +231,7 @@ def register_tools(mcp: FastMCP) -> None:
             raise sanitize_http_error(e) from e
         except Exception as e:
             logger.exception("Error stopping CML link %s in lab %s", link_id, lab_id)
-            raise ToolError(e) from e
+            raise to_tool_error(e) from e
 
     @mcp.tool(
         annotations={
@@ -261,7 +261,7 @@ def register_tools(mcp: FastMCP) -> None:
             raise sanitize_http_error(e) from e
         except Exception as e:
             logger.exception("Error connecting CML link %s in lab %s", link_id, lab_id)
-            raise ToolError(e) from e
+            raise to_tool_error(e) from e
 
     @mcp.tool(
         annotations={
@@ -292,4 +292,4 @@ def register_tools(mcp: FastMCP) -> None:
             raise sanitize_http_error(e) from e
         except Exception as e:
             logger.exception("Error disconnecting CML link %s in lab %s", link_id, lab_id)
-            raise ToolError(e) from e
+            raise to_tool_error(e) from e

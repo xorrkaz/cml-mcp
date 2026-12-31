@@ -38,7 +38,7 @@ from cml_mcp.cml.simple_webserver.schemas.common import GroupName, UserFullName,
 from cml_mcp.cml.simple_webserver.schemas.groups import GroupCreate, GroupResponse
 from cml_mcp.cml.simple_webserver.schemas.users import UserCreate, UserResponse
 from cml_mcp.tools.dependencies import get_cml_client_dep
-from cml_mcp.tools.errors import sanitize_http_error, sanitize_response_validation_error
+from cml_mcp.tools.errors import sanitize_http_error, sanitize_response_validation_error, to_tool_error
 from cml_mcp.tools.model_helpers import build_payload, field_from
 from cml_mcp.tools.params import Confirm
 
@@ -76,7 +76,7 @@ def register_tools(mcp: FastMCP) -> None:  # noqa: C901
             raise sanitize_response_validation_error(e, "get_cml_users") from e
         except Exception as e:
             logger.exception("Error getting CML user information")
-            raise ToolError(e) from e
+            raise to_tool_error(e) from e
 
     # Source schema: UserCreate (cml/simple_webserver/schemas/users.py)
     # Exposed: username, password, fullname, description, email, admin, groups, associations, resource_pool, opt_in, tour_version, pubkey
@@ -142,7 +142,7 @@ def register_tools(mcp: FastMCP) -> None:  # noqa: C901
             raise sanitize_http_error(e) from e
         except Exception as e:
             logger.exception("Error creating CML user")
-            raise ToolError(e) from e
+            raise to_tool_error(e) from e
 
     @mcp.tool(
         annotations={
@@ -174,7 +174,7 @@ def register_tools(mcp: FastMCP) -> None:  # noqa: C901
             raise sanitize_http_error(e) from e
         except Exception as e:
             logger.exception("Error deleting CML user")
-            raise ToolError(e) from e
+            raise to_tool_error(e) from e
 
     @mcp.tool(
         annotations={
@@ -203,7 +203,7 @@ def register_tools(mcp: FastMCP) -> None:  # noqa: C901
             raise sanitize_response_validation_error(e, "get_cml_groups") from e
         except Exception as e:
             logger.exception("Error getting CML group information")
-            raise ToolError(e) from e
+            raise to_tool_error(e) from e
 
     # Source schema: GroupCreate (cml/simple_webserver/schemas/groups.py)
     # Exposed: name, description, members, associations
@@ -249,7 +249,7 @@ def register_tools(mcp: FastMCP) -> None:  # noqa: C901
             raise sanitize_http_error(e) from e
         except Exception as e:
             logger.exception("Error creating CML group")
-            raise ToolError(e) from e
+            raise to_tool_error(e) from e
 
     @mcp.tool(
         annotations={
@@ -281,4 +281,4 @@ def register_tools(mcp: FastMCP) -> None:  # noqa: C901
             raise sanitize_http_error(e) from e
         except Exception as e:
             logger.exception("Error deleting CML group")
-            raise ToolError(e) from e
+            raise to_tool_error(e) from e

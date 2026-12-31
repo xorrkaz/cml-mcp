@@ -117,6 +117,7 @@ This is the most common contribution. The full conventions live in [AGENTS.md](A
     from typing import Annotated
 
     from cml_mcp.cml.simple_webserver.schemas.labs import LabRequest
+    from cml_mcp.tools.errors import sanitize_http_error, to_tool_error
     from cml_mcp.tools.model_helpers import build_payload, field_from
 
     # Source schema: LabRequest (cml/simple_webserver/schemas/labs.py)
@@ -155,10 +156,10 @@ This is the most common contribution. The full conventions live in [AGENTS.md](A
             resp = await client.post("/labs", data=payload)
             return UUID4Type(resp["id"])
         except httpx2.HTTPStatusError as e:
-            raise ToolError(f"HTTP error {e.response.status_code}: {e.response.text}")
+            raise sanitize_http_error(e) from e
         except Exception as e:
             logger.exception("Error creating empty lab")
-            raise ToolError(e)
+            raise to_tool_error(e) from e
     ```
 
     > **Why `Annotated[T, field_from(Source, "name")]` instead of bare `T`?** FastMCP turns each parameter into a JSON Schema property exposed to the MCP client. A bare `int | None` tells a tool-calling LLM nothing about valid ranges; the source `Field(ge=1, le=86400, description="...")` does. Pulling the `FieldInfo` straight from the source schema propagates `description`, numeric/string constraints, and `examples` into the wire schema with zero hand-copying — and `tests/test_schema_drift.py::test_constraint_coverage` enforces that they stay in sync.

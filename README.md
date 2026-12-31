@@ -90,12 +90,12 @@ The server provides 62 MCP tools organized into the following categories:
 
 ### Lab Management
 
-- **get_cml_labs** - Retrieve labs for a specific user or current user
+- **get_cml_labs** - Retrieve labs for a specific user or current user (100 at a time by default; page with `limit` and `offset`)
 - **create_empty_lab** - Create a new empty lab with optional metadata
 - **create_full_lab_topology** - Create a complete lab from a topology definition
 - **modify_cml_lab** - Update lab properties (title, description, notes)
 - **set_cml_lab_permissions** - Configure group/user access (LAB_ADMIN, LAB_EDIT, LAB_EXEC, LAB_VIEW)
-- **start_cml_lab** - Start all nodes in a lab
+- **start_cml_lab** - Start all nodes in a lab; can wait for them to boot, for up to `wait_timeout` seconds (default 600)
 - **stop_cml_lab** - Stop all nodes in a lab
 - **wipe_cml_lab** - Wipe all node data/configurations (destructive; requires confirm=true)
 - **delete_cml_lab** - Delete a lab (destructive; requires confirm=true)
@@ -111,11 +111,11 @@ The server provides 62 MCP tools organized into the following categories:
 - **modify_cml_node** - Update node properties
 - **get_nodes_for_cml_lab** - Get all nodes in a lab with operational data
 - **configure_cml_node** - Set node startup configuration
-- **start_cml_node** - Start a specific node
+- **start_cml_node** - Start a specific node; can wait for it to boot, for up to `wait_timeout` seconds (default 600)
 - **stop_cml_node** - Stop a specific node
 - **wipe_cml_node** - Wipe node data (destructive; requires confirm=true)
 - **delete_cml_node** - Delete a node (destructive; requires confirm=true)
-- **get_console_log** - Get console output history for a node; optional `console` index selects the serial port (default `0`; Docker-based nodes often use both `0` and `1`)
+- **get_console_log** - Get console output history for a node; optional `console` index selects the serial port (default `0`; Docker-based nodes often use both `0` and `1`), and `max_entries` how much of the recent log to return (default 200)
 - **send_cli_command** - Execute exec/operational-mode CLI commands on running nodes (requires PyATS); optional `console` index selects which serial port to use
 - **send_cli_config_command** - Execute configuration-mode CLI commands on running nodes (requires PyATS); optional `console` index selects which serial port to use
 
@@ -155,8 +155,8 @@ The server provides 62 MCP tools organized into the following categories:
 - **start_packet_capture** - Start capturing packets on a link
 - **stop_packet_capture** - Stop an active packet capture
 - **check_packet_capture_status** - Check capture status and packet count
-- **get_captured_packet_overview** - Get summary of captured packets
-- **get_packet_capture_data** - Download full PCAP file (base64-encoded for Wireshark/tcpdump)
+- **get_captured_packet_overview** - Get summary of captured packets (200 at a time by default; page with `limit` and `offset`)
+- **get_packet_capture_data** - Download full PCAP file (base64-encoded for Wireshark/tcpdump); refuses files over `max_bytes` (default 1 MiB)
 
 ### User & Group Management
 

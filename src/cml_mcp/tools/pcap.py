@@ -33,17 +33,21 @@ from typing import Annotated, Literal
 import httpx2
 from fastmcp import FastMCP
 from fastmcp.exceptions import ToolError
-from pydantic import SerializeAsAny, ValidationError
+from pydantic import Field, SerializeAsAny, ValidationError
 
 from cml_mcp.cml.simple_webserver.schemas.common import UUID4Type
 from cml_mcp.cml.simple_webserver.schemas.pcap import PCAPItem, PCAPStart, PCAPStatusResponse
 from cml_mcp.cml_client import CMLClient, ResponseTooLargeError
 from cml_mcp.settings import settings
 from cml_mcp.tools.dependencies import get_cml_client_dep
-from cml_mcp.tools.errors import sanitize_http_error, sanitize_response_validation_error
+from cml_mcp.tools.errors import sanitize_http_error, sanitize_response_validation_error, to_tool_error
 from cml_mcp.tools.model_helpers import build_payload, field_from
+from cml_mcp.tools.params import Offset
+from cml_mcp.tools.results import page
 
 logger = logging.getLogger("cml-mcp.tools.pcap")
+
+DEFAULT_PCAP_MAX_BYTES = 1024 * 1024
 
 
 async def get_capture_key(lab_id: UUID4Type, link_id: UUID4Type, client: CMLClient) -> str:
@@ -104,7 +108,7 @@ def register_tools(mcp: FastMCP) -> None:
             raise sanitize_http_error(e) from e
         except Exception as e:
             logger.exception("Error starting packet capture on link %s in lab %s", link_id, lab_id)
-            raise ToolError(e) from e
+            raise to_tool_error(e) from e
 
     @mcp.tool(
         annotations={"title": "Stop a Packet Capture on a Link", "readOnlyHint": False, "destructiveHint": False},
@@ -126,7 +130,7 @@ def register_tools(mcp: FastMCP) -> None:
             raise sanitize_http_error(e) from e
         except Exception as e:
             logger.exception("Error stopping packet capture on link %s in lab %s", link_id, lab_id)
-            raise ToolError(e) from e
+            raise to_tool_error(e) from e
 
     @mcp.tool(
         annotations={"title": "Check Packet Capture Status on a Link", "readOnlyHint": True},
@@ -152,15 +156,21 @@ def register_tools(mcp: FastMCP) -> None:
             raise sanitize_response_validation_error(e, "check_packet_capture_status") from e
         except Exception as e:
             logger.exception("Error checking packet capture status on link %s in lab %s", link_id, lab_id)
-            raise ToolError(e) from e
+            raise to_tool_error(e) from e
 
     @mcp.tool(
         annotations={"title": "Get packet capture overview", "readOnlyHint": True},
     )
-    async def get_captured_packet_overview(lab_id: UUID4Type, link_id: UUID4Type) -> SerializeAsAny[list[PCAPItem]]:
+    async def get_captured_packet_overview(
+        lab_id: UUID4Type,
+        link_id: UUID4Type,
+        limit: Annotated[int, Field(ge=1, le=5000, description="Maximum number of packets to return.")] = 200,
+        offset: Offset = 0,
+    ) -> SerializeAsAny[list[PCAPItem]]:
         """
         Get a brief one-line summary of each packet captured on a link (timestamps, src/dst,
         protocol). Lightweight alternative to downloading the full PCAP.
+        Returns up to `limit` packets (default 200), oldest first; a note says when there are more.
 
         Examples:
         - "Summarize the captured packets on link xyz"
@@ -172,23 +182,31 @@ def register_tools(mcp: FastMCP) -> None:
             key = await get_capture_key(lab_id, link_id, client)
             packets = await client.get(f"/pcap/{key}/packets")
             # See DEVELOPMENT.md "Object-typed return values" for why this is a dict, not a model instance.
-            return [PCAPItem(**packet).model_dump(exclude_unset=True) for packet in packets]  # pyright: ignore[reportReturnType]
+            return page([PCAPItem(**packet).model_dump(exclude_unset=True) for packet in packets], offset, limit, "packets")
         except httpx2.HTTPStatusError as e:
             raise sanitize_http_error(e) from e
         except ValidationError as e:
             raise sanitize_response_validation_error(e, "get_captured_packet_overview") from e
         except Exception as e:
             logger.exception("Error getting packet capture overview on link %s in lab %s", link_id, lab_id)
-            raise ToolError(e) from e
+            raise to_tool_error(e) from e
 
     @mcp.tool(
         annotations={"title": "Get Full Packets from a Packet Capture", "readOnlyHint": True},
     )
-    async def get_packet_capture_data(lab_id: UUID4Type, link_id: UUID4Type) -> str:
+    async def get_packet_capture_data(
+        lab_id: UUID4Type,
+        link_id: UUID4Type,
+        max_bytes: Annotated[
+            int,
+            Field(ge=1, description="Largest capture file to return, in bytes. Raise it only if you can handle a result that large."),
+        ] = DEFAULT_PCAP_MAX_BYTES,
+    ) -> str:
         """
         Download the complete PCAP file for a link by lab and link UUID. Returns base64-encoded
         binary PCAP data -- decode and save as a .pcap file for Wireshark, tcpdump, or other
-        analysis tools. Captures larger than CML_PCAP_MAX_SIZE_BYTES (default 64 MiB) are rejected.
+        analysis tools. Captures larger than max_bytes (default 1 MiB) are rejected, because the whole
+        file is returned as text. To look at packets, use get_captured_packet_overview instead.
 
         Examples:
         - "Download the pcap from link xyz"
@@ -200,12 +218,17 @@ def register_tools(mcp: FastMCP) -> None:
             # Get the capture key for the link
             key = await get_capture_key(lab_id, link_id, client)
             # Streamed with a size cap so a huge capture is never fully buffered in memory.
+            server_max = settings.cml_pcap_max_size_bytes
             try:
-                pcap_data = await client.get_binary_capped(f"/pcap/{key}", settings.cml_pcap_max_size_bytes)
+                pcap_data = await client.get_binary_capped(f"/pcap/{key}", min(max_bytes, server_max))
             except ResponseTooLargeError as e:
-                raise ToolError(
-                    f"Capture exceeds the {e.max_bytes}-byte limit (CML_PCAP_MAX_SIZE_BYTES); reduce maxpackets/maxtime or add a bpfilter"
-                )
+                advice = "Use get_captured_packet_overview, or capture less (lower maxpackets/maxtime, or a bpfilter)"
+                if e.max_bytes < server_max:
+                    raise ToolError(
+                        f"Capture exceeds max_bytes={e.max_bytes}. {advice}, or raise max_bytes (up to {server_max}) if the user "
+                        "needs the whole file."
+                    ) from e
+                raise ToolError(f"Capture exceeds the server's {server_max}-byte limit (CML_PCAP_MAX_SIZE_BYTES). {advice}.") from e
             # Encode the binary PCAP data to a base64 string
             encoded_pcap = base64.b64encode(pcap_data).decode("utf-8")
             return encoded_pcap
@@ -215,4 +238,4 @@ def register_tools(mcp: FastMCP) -> None:
             raise
         except Exception as e:
             logger.exception("Error getting packet capture data from link %s in lab %s", link_id, lab_id)
-            raise ToolError(e) from e
+            raise to_tool_error(e) from e

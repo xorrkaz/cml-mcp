@@ -26,12 +26,11 @@
 Node management tools for CML MCP server.
 """
 
-import asyncio
 import logging
 from typing import Annotated
 
 import httpx2
-from fastmcp import FastMCP
+from fastmcp import Context, FastMCP
 from fastmcp.exceptions import ToolError
 from pydantic import Field, SerializeAsAny, ValidationError
 
@@ -47,10 +46,11 @@ from cml_mcp.cml.simple_webserver.schemas.nodes import (
     Ram,
 )
 from cml_mcp.cml_client import CMLClient
+from cml_mcp.tools.convergence import wait_until_converged
 from cml_mcp.tools.dependencies import get_cml_client_dep
-from cml_mcp.tools.errors import sanitize_http_error, sanitize_response_validation_error
+from cml_mcp.tools.errors import sanitize_http_error, sanitize_response_validation_error, to_tool_error
 from cml_mcp.tools.model_helpers import build_payload, field_from
-from cml_mcp.tools.params import Confirm, WaitForConvergence
+from cml_mcp.tools.params import DEFAULT_WAIT_TIMEOUT, Confirm, WaitForConvergence, WaitTimeout
 
 logger = logging.getLogger("cml-mcp.tools.nodes")
 
@@ -122,7 +122,7 @@ def register_tools(mcp: FastMCP) -> None:  # noqa: C901
             raise sanitize_response_validation_error(e, "get_nodes_for_cml_lab") from e
         except Exception as e:
             logger.exception("Error getting nodes for CML lab %s", lab_id)
-            raise ToolError(e) from e
+            raise to_tool_error(e) from e
 
     # Source schema: NodeCreate (cml/simple_webserver/schemas/nodes.py)
     # Exposed: label, x, y, node_definition, image_definition, ram, cpus, cpu_limit, data_volume, boot_disk_size,
@@ -201,7 +201,7 @@ def register_tools(mcp: FastMCP) -> None:  # noqa: C901
             raise sanitize_http_error(e) from e
         except Exception as e:
             logger.exception("Error adding CML node to lab %s", lab_id)
-            raise ToolError(e) from e
+            raise to_tool_error(e) from e
 
     # Source schema: NodeUpdate (cml/simple_webserver/schemas/nodes.py)
     # Exposed: label, x, y, image_definition, tags, configuration, parameters, ram, cpu_limit, data_volume,
@@ -275,7 +275,7 @@ def register_tools(mcp: FastMCP) -> None:  # noqa: C901
             raise sanitize_http_error(e) from e
         except Exception as e:
             logger.exception("Error modifying CML node %s in lab %s", node_id, lab_id)
-            raise ToolError(e) from e
+            raise to_tool_error(e) from e
 
     @mcp.tool(
         annotations={"title": "Configure a CML Node", "readOnlyHint": False, "destructiveHint": False, "idempotentHint": True},
@@ -306,7 +306,7 @@ def register_tools(mcp: FastMCP) -> None:  # noqa: C901
             raise sanitize_http_error(e) from e
         except Exception as e:
             logger.exception("Error configuring CML node %s in lab %s", node_id, lab_id)
-            raise ToolError(e) from e
+            raise to_tool_error(e) from e
 
     @mcp.tool(
         annotations={"title": "Stop a CML Node", "readOnlyHint": False, "destructiveHint": False, "idempotentHint": True},
@@ -328,7 +328,7 @@ def register_tools(mcp: FastMCP) -> None:  # noqa: C901
             raise sanitize_http_error(e) from e
         except Exception as e:
             logger.exception("Error stopping CML node %s in lab %s", node_id, lab_id)
-            raise ToolError(e) from e
+            raise to_tool_error(e) from e
 
     @mcp.tool(
         annotations={
@@ -341,11 +341,14 @@ def register_tools(mcp: FastMCP) -> None:  # noqa: C901
     async def start_cml_node(
         lab_id: UUID4Type,
         node_id: UUID4Type,
+        ctx: Context,
         wait_for_convergence: WaitForConvergence = False,
+        wait_timeout: WaitTimeout = DEFAULT_WAIT_TIMEOUT,
     ) -> bool:
         """
         Start (boot) a single node by lab and node UUID.
-        Set wait_for_convergence=true to block until the node reaches a stable state.
+        Set wait_for_convergence=true to block until the node reaches a stable state, for at most
+        wait_timeout seconds (default 600). If that runs out, an error says the node is still booting.
 
         Examples:
         - "Start router R1"
@@ -356,17 +359,13 @@ def register_tools(mcp: FastMCP) -> None:  # noqa: C901
         try:
             await client.put(f"/labs/{lab_id}/nodes/{node_id}/state/start")
             if wait_for_convergence:
-                while True:
-                    converged = await client.get(f"/labs/{lab_id}/nodes/{node_id}/check_if_converged")
-                    if converged:
-                        break
-                    await asyncio.sleep(3)
+                await wait_until_converged(client, f"/labs/{lab_id}/nodes/{node_id}", wait_timeout, ctx)
             return True
         except httpx2.HTTPStatusError as e:
             raise sanitize_http_error(e) from e
         except Exception as e:
             logger.exception("Error starting CML node %s in lab %s", node_id, lab_id)
-            raise ToolError(e) from e
+            raise to_tool_error(e) from e
 
     @mcp.tool(
         annotations={"title": "Wipe a CML Node", "readOnlyHint": False, "destructiveHint": True, "idempotentHint": True},
@@ -392,7 +391,7 @@ def register_tools(mcp: FastMCP) -> None:  # noqa: C901
             raise sanitize_http_error(e) from e
         except Exception as e:
             logger.exception("Error wiping CML node %s in lab %s", node_id, lab_id)
-            raise ToolError(e) from e
+            raise to_tool_error(e) from e
 
     @mcp.tool(
         annotations={"title": "Delete a node from a CML lab.", "readOnlyHint": False, "destructiveHint": True},
@@ -422,4 +421,4 @@ def register_tools(mcp: FastMCP) -> None:  # noqa: C901
             raise sanitize_http_error(e) from e
         except Exception as e:
             logger.exception("Error deleting CML node %s in lab %s", node_id, lab_id)
-            raise ToolError(e) from e
+            raise to_tool_error(e) from e

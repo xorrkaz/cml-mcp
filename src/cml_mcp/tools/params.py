@@ -37,6 +37,12 @@ Confirm = Annotated[
 WaitForConvergence = Annotated[
     bool,
     Field(
-        description="If true, block until booting has finished and the state is stable (can take many minutes). If false, return at once."
+        description="If true, block until booting has finished and the state is stable, or wait_timeout runs out. If false, return at once."
     ),
 ]
+DEFAULT_WAIT_TIMEOUT = 600
+WaitTimeout = Annotated[
+    int,
+    Field(ge=1, le=3600, description="Seconds to wait when wait_for_convergence is true. Booting continues in CML if this runs out."),
+]
+Offset = Annotated[int, Field(ge=0, description="Number of results to skip. Use it with limit to get the next page.")]

@@ -52,7 +52,7 @@ from cml_mcp.cml.simple_webserver.schemas.annotations import (
 )
 from cml_mcp.cml.simple_webserver.schemas.common import AnnotationColor, UUID4Type
 from cml_mcp.tools.dependencies import get_cml_client_dep
-from cml_mcp.tools.errors import sanitize_http_error, sanitize_response_validation_error
+from cml_mcp.tools.errors import sanitize_http_error, sanitize_response_validation_error, to_tool_error
 from cml_mcp.tools.model_helpers import build_payload, field_from
 from cml_mcp.tools.params import Confirm
 
@@ -124,7 +124,7 @@ def register_tools(mcp: FastMCP) -> None:
             raise sanitize_response_validation_error(e, "get_annotations_for_cml_lab") from e
         except Exception as e:
             logger.exception("Error getting annotations for lab %s", lab_id)
-            raise ToolError(e) from e
+            raise to_tool_error(e) from e
 
     # Source schema: TextAnnotation (cml/simple_webserver/schemas/annotations.py)
     # Exposed: x1, y1, border_color, border_style, color, thickness, z_index, rotation,
@@ -203,7 +203,7 @@ def register_tools(mcp: FastMCP) -> None:
             raise sanitize_http_error(e) from e
         except Exception as e:
             logger.exception("Error adding text annotation to lab %s", lab_id)
-            raise ToolError(e) from e
+            raise to_tool_error(e) from e
 
     # Source schema: RectangleAnnotation (cml/simple_webserver/schemas/annotations.py)
     # Exposed: x1, y1, x2, y2, border_color, border_style, color, thickness, z_index, rotation, border_radius
@@ -275,7 +275,7 @@ def register_tools(mcp: FastMCP) -> None:
             raise sanitize_http_error(e) from e
         except Exception as e:
             logger.exception("Error adding rectangle annotation to lab %s", lab_id)
-            raise ToolError(e) from e
+            raise to_tool_error(e) from e
 
     # Source schema: EllipseAnnotation (cml/simple_webserver/schemas/annotations.py)
     # Exposed: x1, y1, x2, y2, border_color, border_style, color, thickness, z_index, rotation
@@ -345,7 +345,7 @@ def register_tools(mcp: FastMCP) -> None:
             raise sanitize_http_error(e) from e
         except Exception as e:
             logger.exception("Error adding ellipse annotation to lab %s", lab_id)
-            raise ToolError(e) from e
+            raise to_tool_error(e) from e
 
     # Source schema: LineAnnotation (cml/simple_webserver/schemas/annotations.py)
     # Exposed: x1, y1, x2, y2, border_color, border_style, color, thickness, z_index, line_start, line_end
@@ -419,7 +419,7 @@ def register_tools(mcp: FastMCP) -> None:
             raise sanitize_http_error(e) from e
         except Exception as e:
             logger.exception("Error adding line annotation to lab %s", lab_id)
-            raise ToolError(e) from e
+            raise to_tool_error(e) from e
 
     @mcp.tool(
         annotations={
@@ -455,4 +455,4 @@ def register_tools(mcp: FastMCP) -> None:
             raise sanitize_http_error(e) from e
         except Exception as e:
             logger.exception("Error deleting annotation %s from lab %s", annotation_id, lab_id)
-            raise ToolError(e) from e
+            raise to_tool_error(e) from e

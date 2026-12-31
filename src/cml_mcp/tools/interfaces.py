@@ -31,14 +31,13 @@ from typing import Annotated
 
 import httpx2
 from fastmcp import FastMCP
-from fastmcp.exceptions import ToolError
 from pydantic import Field, SerializeAsAny, ValidationError
 
 from cml_mcp.cml.simple_webserver.schemas.common import MACAddress, UUID4Type
 from cml_mcp.cml.simple_webserver.schemas.interfaces import InterfaceSlot
 from cml_mcp.cml_client import CMLClient
 from cml_mcp.tools.dependencies import get_cml_client_dep
-from cml_mcp.tools.errors import sanitize_http_error, sanitize_response_validation_error
+from cml_mcp.tools.errors import sanitize_http_error, sanitize_response_validation_error, to_tool_error
 from cml_mcp.tools.model_helpers import build_payload
 from cml_mcp.types import SimplifiedInterfaceResponse
 
@@ -113,7 +112,7 @@ def register_tools(mcp: FastMCP) -> None:
             raise sanitize_response_validation_error(e, "add_interface_to_node") from e
         except Exception as e:
             logger.exception("Error adding interface to node %s in lab %s", node, lab_id)
-            raise ToolError(e) from e
+            raise to_tool_error(e) from e
 
     @mcp.tool(
         annotations={
@@ -147,4 +146,4 @@ def register_tools(mcp: FastMCP) -> None:
             raise sanitize_response_validation_error(e, "get_interfaces_for_node") from e
         except Exception as e:
             logger.exception("Error getting interfaces for node %s in lab %s", node_id, lab_id)
-            raise ToolError(e) from e
+            raise to_tool_error(e) from e

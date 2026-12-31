@@ -22,6 +22,7 @@
 # OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF
 # SUCH DAMAGE.
 
+import asyncio
 import base64
 import json
 import logging
@@ -90,6 +91,23 @@ class CMLUnreachableError(httpx2.RequestError):
         )
 
 
+class CMLTimeoutError(httpx2.RequestError):
+    """Raised when the CML server was reached but did not answer in time, so the outcome of the request is unknown."""
+
+    def __init__(self, cause: Exception) -> None:
+        super().__init__(
+            f"The CML server did not answer in time ({type(cause).__name__}). The request may still have taken effect, so check the "
+            "current state before repeating it."
+        )
+
+
+def _describe_request_error(e: httpx2.RequestError) -> httpx2.RequestError:
+    """Turn a transport error into one with a message the caller can act on."""
+    if isinstance(e, httpx2.TimeoutException) and not isinstance(e, httpx2.ConnectTimeout):
+        return CMLTimeoutError(e)
+    return CMLUnreachableError(e)
+
+
 def _decode_jwt_payload_unverified(token: str) -> dict:
     """Best-effort, signature-unverified decode of a JWT's payload segment.
 
@@ -140,6 +158,7 @@ class CMLClient:
         self.api_base = f"{self.base_url}/api/v0"
         self._vclient: virl2_client.ClientLibrary | None = None
         self._vclient_lock = threading.Lock()
+        self._auth_lock = asyncio.Lock()
         self.client = httpx2.AsyncClient(verify=verify_ssl, timeout=API_TIMEOUT, follow_redirects=False)
         self.client.headers.update({"X-CML-CLIENT": MCP_CLIENT_IDENTIFIER})
 
@@ -318,112 +337,111 @@ class CMLClient:
             logger.exception("Error checking admin status")
             return False
 
+    async def _reauthenticate(self, rejected_token: str | None) -> None:
+        """Log in again, unless another task already replaced the token that was rejected."""
+        async with self._auth_lock:
+            if self.token and self.token != rejected_token:
+                return
+            self.token = None
+            await self.login()
+
+    async def _send(
+        self, method: str, endpoint: str, *, stream: bool = False, timeout: float | None = None, **kwargs: Any
+    ) -> httpx2.Response:
+        """
+        Send an authenticated request and return the response, whatever its status.
+
+        The token is not checked beforehand, which would double the number of requests. If CML answers 401, which means it
+        did not process the request, this logs in again and repeats it once.
+        """
+        url = f"{self.api_base}{endpoint}"
+
+        async def send() -> httpx2.Response:
+            # Built for each attempt, so that it carries the current token.
+            request = self.client.build_request(method, url, timeout=timeout or httpx2.USE_CLIENT_DEFAULT, **kwargs)
+            try:
+                return await self.client.send(request, stream=stream)
+            except httpx2.RequestError as e:
+                logger.exception("Error making %s request to %s", method, url)
+                raise _describe_request_error(e) from e
+
+        if not self.token:
+            await self._reauthenticate(None)
+        token = self.token
+        resp = await send()
+        if resp.status_code == 401:
+            await resp.aclose()
+            logger.debug("CML rejected the token, re-authenticating")
+            await self._reauthenticate(token)
+            resp = await send()
+        return resp
+
+    async def _send_json(self, method: str, endpoint: str, **kwargs: Any) -> Any:
+        """Send a request and return the decoded JSON body, or None for 204 No Content."""
+        resp = await self._send(method, endpoint, **kwargs)
+        resp.raise_for_status()
+        return None if resp.status_code == 204 else resp.json()
+
     async def get(self, endpoint: str, params: dict | None = None, is_binary: bool = False) -> Any:
         """
         Make a GET request to the CML API.
         """
-        await self.check_authentication()
-        url = f"{self.api_base}{endpoint}"
-        try:
-            resp = await self.client.get(url, params=params)
-            resp.raise_for_status()
-            return resp.json() if not is_binary else resp.content
-        except httpx2.RequestError as e:
-            logger.exception("Error making GET request to %s", url)
-            raise e
+        resp = await self._send("GET", endpoint, params=params)
+        resp.raise_for_status()
+        return resp.json() if not is_binary else resp.content
 
     async def get_binary_capped(self, endpoint: str, max_bytes: int, params: dict | None = None) -> bytes:
         """Stream a binary GET, raising ResponseTooLargeError as soon as Content-Length or the bytes read exceed max_bytes."""
-        await self.check_authentication()
-        url = f"{self.api_base}{endpoint}"
+        resp = await self._send("GET", endpoint, stream=True, params=params)
         try:
-            async with self.client.stream("GET", url, params=params) as resp:
-                if resp.is_error:
-                    await resp.aread()  # Callers read e.response.text; a streamed body raises ResponseNotRead otherwise.
-                resp.raise_for_status()
-                declared = resp.headers.get("content-length")
-                if declared is not None:
-                    try:
-                        if int(declared) > max_bytes:
-                            raise ResponseTooLargeError(int(declared), max_bytes)
-                    except ValueError:
-                        # Malformed Content-Length: rely on the running total below.
-                        pass
-                chunks: list[bytes] = []
-                total = 0
-                async for chunk in resp.aiter_bytes():
-                    total += len(chunk)
-                    if total > max_bytes:
-                        raise ResponseTooLargeError(total, max_bytes)
-                    chunks.append(chunk)
-                return b"".join(chunks)
+            if resp.is_error:
+                await resp.aread()  # Callers read e.response.text; a streamed body raises ResponseNotRead otherwise.
+            resp.raise_for_status()
+            declared = resp.headers.get("content-length")
+            if declared is not None:
+                try:
+                    if int(declared) > max_bytes:
+                        raise ResponseTooLargeError(int(declared), max_bytes)
+                except ValueError:
+                    # Malformed Content-Length: rely on the running total below.
+                    pass
+            chunks: list[bytes] = []
+            total = 0
+            async for chunk in resp.aiter_bytes():
+                total += len(chunk)
+                if total > max_bytes:
+                    raise ResponseTooLargeError(total, max_bytes)
+                chunks.append(chunk)
+            return b"".join(chunks)
         except httpx2.RequestError as e:
-            logger.exception("Error streaming GET request to %s", url)
-            raise e
+            logger.exception("Error streaming GET request to %s", endpoint)
+            raise _describe_request_error(e) from e
+        finally:
+            await resp.aclose()
 
     async def post(self, endpoint: str, data: dict | None = None, params: dict | None = None, timeout: float | None = None) -> Any:
         """
         Make a POST request to the CML API.
         """
-        await self.check_authentication()
-        url = f"{self.api_base}{endpoint}"
-        try:
-            resp = await self.client.post(url, json=data, params=params, timeout=timeout or httpx2.USE_CLIENT_DEFAULT)
-            resp.raise_for_status()
-            if resp.status_code == 204:  # No content
-                return None
-            return resp.json()
-        except httpx2.RequestError as e:
-            logger.exception("Error making POST request to %s", url)
-            raise e
+        return await self._send_json("POST", endpoint, json=data, params=params, timeout=timeout)
 
     async def put(self, endpoint: str, data: dict | None = None) -> Any:
         """
         Make a PUT request to the CML API.
         """
-        await self.check_authentication()
-        url = f"{self.api_base}{endpoint}"
-        try:
-            resp = await self.client.put(url, json=data)
-            resp.raise_for_status()
-            if resp.status_code == 204:  # No content
-                return None
-            return resp.json()
-        except httpx2.RequestError as e:
-            logger.exception("Error making PUT request to %s", url)
-            raise e
+        return await self._send_json("PUT", endpoint, json=data)
 
     async def delete(self, endpoint: str) -> Any:
         """
         Make a DELETE request to the CML API.
         """
-        await self.check_authentication()
-        url = f"{self.api_base}{endpoint}"
-        try:
-            resp = await self.client.delete(url)
-            resp.raise_for_status()
-            if resp.status_code == 204:  # No content
-                return None
-            return resp.json()
-        except httpx2.RequestError as e:
-            logger.exception("Error making DELETE request to %s", url)
-            raise e
+        return await self._send_json("DELETE", endpoint)
 
     async def patch(self, endpoint: str, data: dict | None = None) -> Any:
         """
         Make a PATCH request to the CML API.
         """
-        await self.check_authentication()
-        url = f"{self.api_base}{endpoint}"
-        try:
-            resp = await self.client.patch(url, json=data)
-            resp.raise_for_status()
-            if resp.status_code == 204:  # No content
-                return None
-            return resp.json()
-        except httpx2.RequestError as e:
-            logger.exception("Error making PATCH request to %s", url)
-            raise e
+        return await self._send_json("PATCH", endpoint, json=data)
 
     async def close(self) -> None:
         """Close the HTTP client and clean up all resources."""

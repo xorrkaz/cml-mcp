@@ -26,18 +26,23 @@
 Shared helpers for sanitizing upstream CML errors before they cross the MCP
 trust boundary back to the calling LLM/client.
 
-HTTP error bodies are logged server-side only; response validation
-The raw CML response body (e.g. a Django/DRF traceback, an internal path, or a
-validation error echoing request internals) must never be forwarded verbatim to
-the client. HTTP error bodies are logged server-side only; response validation
-errors log only the tool name and error count.
+The raw CML response body (e.g. a traceback, an internal path, or a validation error
+echoing request internals) must never be forwarded verbatim to the client; it is logged
+server-side only. The one part that is forwarded is the ``description`` of CML's
+documented ErrorResponse, for the 4xx codes in _DESCRIBED_CODES, because the caller
+needs it to correct the request. Response validation errors log only the tool name and
+error count.
 """
 
+import json
 import logging
+import re
 
 import httpx2
 from fastmcp.exceptions import ToolError
 from pydantic import ValidationError
+
+from cml_mcp.cml_client import CMLTokenExpiredError
 
 logger = logging.getLogger("cml-mcp.tools.errors")
 
@@ -51,11 +56,35 @@ _GENERIC_MESSAGES = {
     429: "The CML server is rate-limiting requests. Try again later.",
 }
 
+# Codes where CML's own description tells the caller what to change.
+_DESCRIBED_CODES = frozenset({400, 403, 404, 409, 422})
+_MAX_DETAIL_LENGTH = 500
+_MAX_VALIDATION_ERRORS = 10
+# Pydantic's rendering of a rejected value, e.g. "[type=int_parsing, input_value='secret', input_type=str]".
+_PYDANTIC_INPUT = re.compile(r"\[type=[^\n]*")
+
+
+def shorten(text: str) -> str:
+    """Collapse whitespace and cap the length of text that goes into a tool error."""
+    text = " ".join(text.split())
+    return text if len(text) <= _MAX_DETAIL_LENGTH else text[:_MAX_DETAIL_LENGTH] + "..."
+
+
+def _cml_description(body: str) -> str | None:
+    """The description from CML's ErrorResponse ({"code": ..., "description": ...}), or None for any other body."""
+    try:
+        parsed = json.loads(body)
+    except ValueError:
+        return None
+    if not isinstance(parsed, dict) or "code" not in parsed or not isinstance(parsed.get("description"), str):
+        return None
+    return shorten(_PYDANTIC_INPUT.sub("", parsed["description"])) or None
+
 
 def sanitize_http_error(e: httpx2.HTTPStatusError) -> ToolError:
     """
-    Build a ToolError with a generic, status-code-keyed message, and log the full
-    upstream response body server-side (never returned to the client).
+    Build a ToolError with a status-code-keyed message, plus CML's description of the
+    problem where that helps the caller. The full upstream body is only logged.
 
     Args:
         e: The httpx2 HTTPStatusError raised by the failed request.
@@ -71,7 +100,30 @@ def sanitize_http_error(e: httpx2.HTTPStatusError) -> ToolError:
         message = "The CML server encountered an internal error processing this request."
     else:
         message = "The CML server rejected this request."
+    if status_code in _DESCRIBED_CODES and (description := _cml_description(e.response.text)):
+        message += f" CML says: {description}"
     return ToolError(f"HTTP error {status_code}: {message}")
+
+
+def to_tool_error(e: Exception) -> ToolError:
+    """
+    Build the ToolError for an exception no other handler dealt with.
+
+    Messages written for the caller are kept: our own ValueError/TypeError checks, connection problems and expired
+    tokens. Input validation errors name the field and problem but not the value. Anything else is reported by type only,
+    since its text can hold paths or other internals; callers log the full exception.
+    """
+    if isinstance(e, ToolError):
+        return e
+    if isinstance(e, ValidationError):
+        errors = e.errors(include_url=False, include_context=False, include_input=False)
+        shown = [f"{'.'.join(map(str, err['loc'])) or e.title}: {err['msg']}" for err in errors[:_MAX_VALIDATION_ERRORS]]
+        if len(errors) > len(shown):
+            shown.append(f"and {len(errors) - len(shown)} more")
+        return ToolError(f"Invalid {e.title}: {'; '.join(shown)}")
+    if isinstance(e, (ValueError, TypeError, CMLTokenExpiredError, httpx2.RequestError)):
+        return ToolError(shorten(str(e)))
+    return ToolError(f"Unexpected error ({type(e).__name__}). The details are in the MCP server log.")
 
 
 def sanitize_response_validation_error(e: ValidationError, tool_name: str) -> ToolError:

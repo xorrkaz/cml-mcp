@@ -33,7 +33,7 @@ from typing import Annotated
 
 import httpx2
 import yaml
-from fastmcp import FastMCP
+from fastmcp import Context, FastMCP
 from fastmcp.exceptions import ToolError
 from pydantic import Field, SerializeAsAny, ValidationError
 
@@ -43,13 +43,17 @@ from cml_mcp.cml.simple_webserver.schemas.common import UserName
 from cml_mcp.cml.simple_webserver.schemas.labs import Lab, LabAssociations, LabNotes, LabRequest, LabTitle
 from cml_mcp.cml.simple_webserver.schemas.topologies import Topology
 from cml_mcp.cml_client import CMLClient
+from cml_mcp.tools.convergence import wait_until_converged
 from cml_mcp.tools.dependencies import get_cml_client_dep
-from cml_mcp.tools.errors import sanitize_http_error, sanitize_response_validation_error
+from cml_mcp.tools.errors import sanitize_http_error, sanitize_response_validation_error, to_tool_error
 from cml_mcp.tools.model_helpers import build_payload, field_from, lenient_construct, parse_json_arg
-from cml_mcp.tools.params import Confirm, WaitForConvergence
+from cml_mcp.tools.params import DEFAULT_WAIT_TIMEOUT, Confirm, Offset, WaitForConvergence, WaitTimeout
+from cml_mcp.tools.results import page
 from cml_mcp.types import SimplifiedLab
 
 logger = logging.getLogger("cml-mcp.tools.labs")
+
+MAX_CONCURRENT_LAB_REQUESTS = 10
 
 _VALID_LAB_PERMISSIONS = {"LAB_ADMIN", "LAB_EDIT", "LAB_EXEC", "LAB_VIEW"}
 
@@ -91,6 +95,23 @@ async def get_all_labs(client: CMLClient) -> list[UUID4Type]:
     """
     labs = await client.get("/labs", params={"show_all": True})
     return [str(lab) for lab in labs]
+
+
+async def get_all_lab_details(client: CMLClient) -> list[dict]:
+    """Get the details of every lab, in the order CML lists them. Labs deleted in the meantime are left out."""
+    limiter = asyncio.Semaphore(MAX_CONCURRENT_LAB_REQUESTS)
+
+    async def fetch(lab_id: UUID4Type) -> dict | None:
+        async with limiter:
+            try:
+                return await client.get(f"/labs/{lab_id}")
+            except httpx2.HTTPStatusError as e:
+                if e.response.status_code == 404:
+                    return None
+                raise
+
+    labs = await asyncio.gather(*(fetch(lab_id) for lab_id in await get_all_labs(client)))
+    return [lab for lab in labs if lab is not None]
 
 
 async def download_lab_file(lab_id: UUID4Type, client: CMLClient) -> str:
@@ -150,12 +171,15 @@ def register_tools(mcp: FastMCP) -> None:  # noqa: C901
             UserName | None,  # pyright: ignore[reportInvalidTypeForm]
             Field(description="Only return labs owned by this CML username. Omit for all labs visible to you."),
         ] = None,
+        limit: Annotated[int, Field(ge=1, le=1000, description="Maximum number of labs to return.")] = 100,
+        offset: Offset = 0,
     ) -> SerializeAsAny[list[SimplifiedLab]]:
         """
         List CML labs, optionally filtered by owner username.
 
         Returns Lab objects with id, lab_title, owner_username, description, state, and metadata.
         Omit `user` to get all labs (admin) or current user's labs (non-admin).
+        Returns up to `limit` labs (default 100); a note says when there are more.
 
         Examples:
         - "Show me all my CML labs"
@@ -173,24 +197,20 @@ def register_tools(mcp: FastMCP) -> None:  # noqa: C901
             # If the requested user is not the configured user and is not an admin, deny access
             # if user and not await client.is_admin():
             #     raise ValueError("User is not an admin and cannot view all labs.")
-            ulabs = []
-            # Get all labs from the CML server
-            labs = await get_all_labs(client)
-            for lab in labs:
-                # For each lab, get its details
-                lab_details = await client.get(f"/labs/{lab}")
-                # Only include labs owned by the specified user
-                if not user or lab_details.get("owner_username") == str(user):
-                    # See DEVELOPMENT.md "Object-typed return values" for why this is a dict, not a model instance.
-                    ulabs.append(SimplifiedLab(**lab_details).model_dump(exclude_unset=True))
-            return ulabs
+            # See DEVELOPMENT.md "Object-typed return values" for why these are dicts, not model instances.
+            ulabs = [
+                SimplifiedLab(**lab).model_dump(exclude_unset=True)
+                for lab in await get_all_lab_details(client)
+                if not user or lab.get("owner_username") == str(user)
+            ]
+            return page(ulabs, offset, limit, "labs")
         except httpx2.HTTPStatusError as e:
             raise sanitize_http_error(e) from e
         except ValidationError as e:
             raise sanitize_response_validation_error(e, "get_cml_labs") from e
         except Exception as e:
             logger.exception("Error getting CML labs")
-            raise ToolError(e) from e
+            raise to_tool_error(e) from e
 
     # Source schema: LabRequest (cml/simple_webserver/schemas/labs.py)
     # Exposed: title, description, notes, owner
@@ -233,7 +253,7 @@ def register_tools(mcp: FastMCP) -> None:  # noqa: C901
             raise sanitize_http_error(e) from e
         except Exception as e:
             logger.exception("Error creating empty lab topology")
-            raise ToolError(e) from e
+            raise to_tool_error(e) from e
 
     # Source schema: LabRequest (cml/simple_webserver/schemas/labs.py)
     # Exposed: title, description, notes, owner
@@ -277,7 +297,7 @@ def register_tools(mcp: FastMCP) -> None:  # noqa: C901
             raise sanitize_http_error(e) from e
         except Exception as e:
             logger.exception("Error modifying lab %s", lab_id)
-            raise ToolError(e) from e
+            raise to_tool_error(e) from e
 
     # Source schema: LabAssociations (cml/simple_webserver/schemas/labs.py)
     # Exposed: groups (list of {id: UUID, permissions: list[str]}), users (list of {id: UUID, permissions: list[str]})
@@ -321,7 +341,7 @@ def register_tools(mcp: FastMCP) -> None:  # noqa: C901
             raise sanitize_http_error(e) from e
         except Exception as e:
             logger.exception("Error setting lab permissions for lab %s", lab_id)
-            raise ToolError(e) from e
+            raise to_tool_error(e) from e
 
     @mcp.tool(
         annotations={
@@ -373,19 +393,22 @@ def register_tools(mcp: FastMCP) -> None:  # noqa: C901
             raise sanitize_http_error(e) from e
         except Exception as e:
             logger.exception("Error creating lab topology")
-            raise ToolError(e) from e
+            raise to_tool_error(e) from e
 
     @mcp.tool(
         annotations={"title": "Start a CML Lab", "readOnlyHint": False, "destructiveHint": False, "idempotentHint": True},
     )
     async def start_cml_lab(
         lab_id: UUID4Type,
+        ctx: Context,
         wait_for_convergence: WaitForConvergence = False,
+        wait_timeout: WaitTimeout = DEFAULT_WAIT_TIMEOUT,
     ) -> bool:
         """
         Start (boot) a CML lab and all its nodes by lab UUID.
 
-        Set wait_for_convergence=true to block until every node reports a stable state.
+        Set wait_for_convergence=true to block until every node reports a stable state, for at most
+        wait_timeout seconds (default 600). If that runs out, an error says the lab is still booting.
 
         Examples:
         - "Start the lab with ID abc123"
@@ -396,17 +419,13 @@ def register_tools(mcp: FastMCP) -> None:  # noqa: C901
         try:
             await client.put(f"/labs/{lab_id}/start")
             if wait_for_convergence:
-                while True:
-                    converged = await client.get(f"/labs/{lab_id}/check_if_converged")
-                    if converged:
-                        break
-                    await asyncio.sleep(3)
+                await wait_until_converged(client, f"/labs/{lab_id}", wait_timeout, ctx)
             return True
         except httpx2.HTTPStatusError as e:
             raise sanitize_http_error(e) from e
         except Exception as e:
             logger.exception("Error starting CML lab %s", lab_id)
-            raise ToolError(e) from e
+            raise to_tool_error(e) from e
 
     async def stop_lab(lab_id: UUID4Type, client: CMLClient) -> None:
         """
@@ -448,7 +467,7 @@ def register_tools(mcp: FastMCP) -> None:  # noqa: C901
             raise sanitize_http_error(e) from e
         except Exception as e:
             logger.exception("Error stopping CML lab %s", lab_id)
-            raise ToolError(e) from e
+            raise to_tool_error(e) from e
 
     @mcp.tool(
         annotations={
@@ -480,7 +499,7 @@ def register_tools(mcp: FastMCP) -> None:  # noqa: C901
             raise sanitize_http_error(e) from e
         except Exception as e:
             logger.exception("Error wiping CML lab %s", lab_id)
-            raise ToolError(e) from e
+            raise to_tool_error(e) from e
 
     @mcp.tool(
         annotations={
@@ -512,7 +531,7 @@ def register_tools(mcp: FastMCP) -> None:  # noqa: C901
             raise sanitize_http_error(e) from e
         except Exception as e:
             logger.exception("Error deleting CML lab %s", lab_id)
-            raise ToolError(e) from e
+            raise to_tool_error(e) from e
 
     @mcp.tool(
         annotations={"title": "Get a CML Lab by Title", "readOnlyHint": True},
@@ -528,9 +547,7 @@ def register_tools(mcp: FastMCP) -> None:  # noqa: C901
         """
         client = get_cml_client_dep()
         try:
-            labs = await get_all_labs(client)
-            for lab_id in labs:
-                lab = await client.get(f"/labs/{lab_id}")
+            for lab in await get_all_lab_details(client):
                 if lab["lab_title"] == str(title):
                     # See DEVELOPMENT.md "Object-typed return values" for why this is a dict, not a model instance.
                     return Lab(**lab).model_dump(exclude_unset=True)  # pyright: ignore[reportReturnType]
@@ -541,7 +558,7 @@ def register_tools(mcp: FastMCP) -> None:  # noqa: C901
             raise sanitize_response_validation_error(e, "get_cml_lab_by_title") from e
         except Exception as e:
             logger.exception("Error getting CML lab by title %s", title)
-            raise ToolError(e) from e
+            raise to_tool_error(e) from e
 
     @mcp.tool(
         annotations={"title": "Download lab topology", "readOnlyHint": True},
@@ -563,7 +580,7 @@ def register_tools(mcp: FastMCP) -> None:  # noqa: C901
             raise sanitize_http_error(e) from e
         except Exception as e:
             logger.exception("Error downloading lab topology for lab %s", lab_id)
-            raise ToolError(e) from e
+            raise to_tool_error(e) from e
 
     @mcp.tool(
         annotations={"title": "Clone CML Lab", "readOnlyHint": False, "destructiveHint": False},
@@ -599,4 +616,4 @@ def register_tools(mcp: FastMCP) -> None:  # noqa: C901
             raise sanitize_http_error(e) from e
         except Exception as e:
             logger.exception("Error cloning CML lab %s", lab_id)
-            raise ToolError(e) from e
+            raise to_tool_error(e) from e

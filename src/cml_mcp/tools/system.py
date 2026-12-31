@@ -31,12 +31,11 @@ from typing import Any
 
 import httpx2
 from fastmcp import FastMCP
-from fastmcp.exceptions import ToolError
 from pydantic import SerializeAsAny, ValidationError
 
 from cml_mcp.cml.simple_webserver.schemas.system import SystemHealth, SystemInformation, SystemStats
 from cml_mcp.tools.dependencies import get_cml_client_dep
-from cml_mcp.tools.errors import sanitize_http_error, sanitize_response_validation_error
+from cml_mcp.tools.errors import sanitize_http_error, sanitize_response_validation_error, to_tool_error
 
 logger = logging.getLogger("cml-mcp.tools.system")
 
@@ -71,7 +70,7 @@ def register_tools(mcp: FastMCP) -> None:
             raise sanitize_response_validation_error(e, "get_cml_information") from e
         except Exception as e:
             logger.exception("Error getting CML information")
-            raise ToolError(e) from e
+            raise to_tool_error(e) from e
 
     @mcp.tool(
         annotations={
@@ -99,7 +98,7 @@ def register_tools(mcp: FastMCP) -> None:
             raise sanitize_response_validation_error(e, "get_cml_status") from e
         except Exception as e:
             logger.exception("Error getting CML status")
-            raise ToolError(e) from e
+            raise to_tool_error(e) from e
 
     @mcp.tool(
         annotations={
@@ -128,7 +127,7 @@ def register_tools(mcp: FastMCP) -> None:
             raise sanitize_response_validation_error(e, "get_cml_statistics") from e
         except Exception as e:
             logger.exception("Error getting CML statistics")
-            raise ToolError(e) from e
+            raise to_tool_error(e) from e
 
     @mcp.tool(
         annotations={
@@ -156,4 +155,4 @@ def register_tools(mcp: FastMCP) -> None:
             raise sanitize_http_error(e) from e
         except Exception as e:
             logger.exception("Error getting CML licensing details")
-            raise ToolError(e) from e
+            raise to_tool_error(e) from e
