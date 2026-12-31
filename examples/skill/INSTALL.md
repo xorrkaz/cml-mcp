@@ -1,6 +1,6 @@
 # Installing the CML Skill
 
-This folder is an [Agent Skill](https://agentskills.io/specification) — a portable, filesystem-based bundle (`SKILL.md` + `references/*.md`) that any [skills-compatible client](https://agentskills.io/clients) can load. It complements the `cml-mcp` server: the server gives the model the *tools* to drive CML, while the skill gives the model the *judgement* — when to build incrementally vs. one-shot a topology, how to lay nodes out for a readable canvas, which config method matches each node state, and other CML-specific conventions an LLM cannot infer.
+This folder is an [Agent Skill](https://agentskills.io/specification) — a portable, filesystem-based bundle (`SKILL.md` + `references/*.md` + `scripts/*.py`) that any [skills-compatible client](https://agentskills.io/clients) can load. It complements the `cml-mcp` server: the server gives the model the *tools* to drive CML, while the skill gives the model the *judgement* — when to build incrementally vs. one-shot a topology, how to lay nodes out for a readable canvas, which config method matches each node state, and other CML-specific conventions an LLM cannot infer.
 
 The skill **does not replace** the MCP server — your client still needs `cml-mcp` configured per [INSTALLATION.md](../../INSTALLATION.md) so the tools the skill talks about actually exist.
 
@@ -44,7 +44,7 @@ Reference files under `references/` are loaded on demand by the skill itself —
 
 Custom skills are uploaded through the web/desktop UI on Pro, Max, Team, or Enterprise plans (with code execution enabled). Filesystem paths don't apply.
 
-1. Zip the `cml` folder (the zip must contain `SKILL.md` at its root):
+1. Zip the `cml` folder (the zip must contain the `cml` folder, with `SKILL.md` directly inside it):
 
     ```sh
     cd examples/skill
@@ -99,6 +99,12 @@ For monorepos, enable `chat.useCustomizationsInParentRepositories` so VS Code fi
 ## Other clients
 
 Many other agents implement the spec — Codex, Kiro, OpenCode, Gemini CLI, GitHub Copilot CLI, Junie, Goose, Roo Code, Amp, and others. See the [Client Showcase](https://agentskills.io/clients) for the full list and each client's setup link. Most scan `.agents/skills/` and/or their own `.<client>/skills/` directory; copy the `cml` folder into whichever your client documents.
+
+## Updating
+
+The skill describes the tools of the `cml-mcp` version it ships with. When you upgrade the server, copy or upload the `cml` folder again, replacing the old copy.
+
+## Verify
 
 After installing, always verify both halves of the integration:
 

@@ -24,18 +24,27 @@ General rules: hierarchy flows top→bottom (or center→out for hub designs); a
 
 Annotations are visual only — they don't affect connectivity. Two ways to group/label:
 
-**Smart annotations** (preferred for grouping) auto-enclose all nodes sharing a `tag`. Tag the relevant nodes (via the node `tags` field), then add a smart annotation referencing that tag:
+**Smart annotations** auto-enclose all nodes sharing a `tag`. No tool adds, changes, or lists them on an existing lab: they can only be set in the `smart_annotations` list of a `create_full_lab_topology` import. When building incrementally, use manual annotations. In an import, tag the relevant nodes (via the node `tags` field), then reference that tag:
 
 ```json
 { "tag": "core", "label": "Core", "fill_color": "rgba(0,120,255,0.08)",
   "border_color": "#0078FF", "padding": 35 }
 ```
 
-**Manual annotations** (`add_text_annotation`, `add_rectangle_annotation`, `add_ellipse_annotation`, `add_line_annotation`) when you need exact placement. Common arguments:
+**Manual annotations** (`add_text_annotation`, `add_rectangle_annotation`, `add_ellipse_annotation`, `add_line_annotation`) for everything else. **Every argument is required**, including `rotation`, `border_radius`, and the arrowheads; there are no defaults:
 
-- All shapes: `x1`/`y1` anchor, plus `x2`/`y2` for width/height (rectangle/ellipse) or end point (line); `color` (fill), `border_color`, `border_style` (`solid`, `dotted`, `dashed`), `thickness`, `z_index`.
-- Text: `text_content`, `text_size`, `text_font`, `text_bold`, `text_italic`, `text_unit` (`pt`/`px`/`em`).
-- Lines: `line_start`/`line_end` arrowheads (`arrow`/`square`/`circle`).
+- All: `lab_id`, `x1`/`y1` anchor, `color` (fill), `border_color`, `border_style` (`solid`, `dotted`, `dashed`), `thickness` (1–32), `z_index`.
+- Rectangle and ellipse: `x2`/`y2` are **width and height**, not a second corner; `rotation` (0–360, usually 0). Rectangle only: `border_radius` (0–128).
+- Text: `rotation`, `text_content`, `text_size`, `text_font`, `text_bold`, `text_italic`, `text_unit` (`pt`/`px`/`em`).
+- Lines: `x2`/`y2` are the absolute end point; `line_start`/`line_end` arrowheads (`arrow`/`square`/`circle`, or null for none).
 - Colors accept `#RRGGBB`, `rgba(...)`, or CSS names. Use translucent fills (low rgba alpha) for zone boxes so device icons stay visible. Put boxes on a low/negative `z_index` so they sit behind nodes.
 
-To label a functional zone: draw a translucent rectangle behind the group (low `z_index`), then a text annotation as its title near the top-left corner.
+To label a functional zone: draw a translucent rectangle behind the group (low `z_index`), then a text annotation as its title near the top-left corner. For example, for nodes at `(0,0)` and `(200,0)`:
+
+```json
+{ "lab_id": "<lab UUID>", "x1": -100, "y1": -100, "x2": 400, "y2": 200,
+  "color": "rgba(0,120,255,0.08)", "border_color": "#0078FF", "border_style": "solid",
+  "thickness": 1, "z_index": -10, "rotation": 0, "border_radius": 8 }
+```
+
+`get_annotations_for_cml_lab` lists the existing manual annotations. There is no modify tool: to change one, add its replacement and remove the old one with `delete_annotation_from_lab`, which needs `confirm=true`.

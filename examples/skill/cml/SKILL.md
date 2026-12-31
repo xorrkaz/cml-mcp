@@ -1,13 +1,15 @@
 ---
 name: cml
-description: Build, edit, and operate Cisco Modeling Labs (CML) virtual network topologies through the CML MCP server. Use whenever the user wants to create or modify a CML lab, add or connect network devices (routers, switches, firewalls, hosts), apply device configurations, start or stop nodes, run CLI commands against simulated devices, or arrange a topology on the canvas — even when phrased loosely as "build me a lab," "spin up a network," "set up an OSPF practice topology," or referencing an existing CML/VIRL lab. Prefer this skill over recalling CML API models from memory; the tool argument conventions are easy to get wrong.
+description: Build, edit, and operate Cisco Modeling Labs (CML) virtual network topologies through the CML MCP server. Use whenever the user wants to create or modify a CML lab, add or connect network devices (routers, switches, firewalls, hosts), apply device configurations, start or stop nodes, run CLI commands against simulated devices, capture packets, back up or clone a lab, manage node and image definitions, or arrange a topology on the canvas — even when phrased loosely as "build me a lab," "spin up a network," "set up an OSPF practice topology," or referencing an existing CML/VIRL lab. Prefer this skill over recalling CML API models from memory; the tool argument conventions are easy to get wrong.
 ---
 
 # CML
 
 Build and operate CML labs through the CML MCP tools. The guidance below covers the conventions and pitfalls an agent will not infer correctly on its own. General networking knowledge (e.g., what OSPF is, how a switch works) is assumed and not repeated here.
 
-**IDs are opaque — copy them, never reconstruct them.** When a tool returns an identifier (lab, node, interface, or link UUID), pass that exact value to later calls. Never retype an ID from memory or rebuild one from context; a single altered character makes the call fail, and the corrupted value can still look well-formed, so you cannot catch the error by inspecting it. If you are not certain you have the exact value, re-fetch it with the relevant listing tool (`get_nodes_for_cml_lab`, `get_interfaces_for_node`, `get_all_links_for_lab`) rather than guessing. **One exception:** `send_cli_command`/`send_cli_config_command` identify their node by `label`, not UUID — see Configuration.
+**IDs are opaque — copy them, never reconstruct them.** When a tool returns an identifier (lab, node, interface, or link UUID), pass that exact value to later calls. Never retype an ID from memory or rebuild one from context; a single altered character makes the call fail, and the corrupted value can still look well-formed, so you cannot catch the error by inspecting it. If you are not certain you have the exact value, re-fetch it with the relevant listing tool (`get_nodes_for_cml_lab`, `get_interfaces_for_node`, `get_all_links_for_lab`) rather than guessing. For labs, use `get_cml_labs` or `get_cml_lab_by_title`. **One exception:** `send_cli_command`/`send_cli_config_command` identify their node by `label`, not UUID — see Configuration.
+
+**Credentials never go through the conversation.** Never ask the user for a CML password or API token, and never put one in a tool call to log in. If a tool reports that authentication failed or a token expired, tell the user to update their MCP client configuration (environment variables or headers) and reconnect.
 
 ## Default approach: build incrementally, not in one shot
 
@@ -22,12 +24,12 @@ Default sequence:
    3. **If two or more definitions share the same vendor and device family as the requested device** (matching the family name in the definition name or the description's product line — e.g. "a Cisco router" matching `iol-xe`, `iosv`, `csr1000v`, `cat8000v`), list each one by its exact name and ask the user to choose before proceeding. Do not silently choose the first match.
    4. Otherwise, use the single matching definition.
    5. For which definition to recommend as the default among installed options (e.g. `iol-xe` for routers, `ioll2-xe` for switches), see `references/node_selection_guidance.md`.
-3. `add_node_to_cml_lab` per device. Set `label`, `node_definition`, and `x`/`y` (see Layout). Each add auto-creates that definition's default interfaces.
+3. `add_node_to_cml_lab` per device. Set `label`, `node_definition`, and `x`/`y` (see Layout). If you already know the startup config, you can pass it here as `configuration` instead of calling `configure_cml_node` later. Each add auto-creates that definition's default interfaces.
 4. Connect nodes (see Connecting nodes — this is the step most often done wrong).
 5. Apply configuration (see Configuration).
-6. Start nodes when the user wants the lab running. Before starting a node, read its current state with `get_nodes_for_cml_lab`. If it is already BOOTED, skip the start call and report that. If the state cannot be read, report that and do not start it. To start an entire lab, use `start_cml_lab(lab_id)`. To start nodes in a specific order (e.g., core infrastructure before edge devices), call `start_cml_node(lab_id, node_id)` sequentially, using `wait_for_convergence=true` on each node before starting the next when a later node depends on an earlier one being reachable. See `references/operations.md` for full lifecycle details.
+6. Start nodes when the user wants the lab running. Before starting a node, read its current state with `get_nodes_for_cml_lab`. If it is already BOOTED, skip the start call and report that. If the state cannot be read, report that and do not start it. To start an entire lab, use `start_cml_lab(lab_id)`. To start nodes in a specific order (e.g., core infrastructure before edge devices), call `start_cml_node(lab_id, node_id)` sequentially, using `wait_for_convergence=true` on each node before starting the next when a later node depends on an earlier one being reachable. If the wait times out, the node is still booting: check on it, do not start it again. See `references/operations.md` for full lifecycle details.
 
-If `add_node_to_cml_lab`, `configure_cml_node`, or `start_cml_node` returns an error, do not continue to the next step. Report the tool name, the arguments used, and the exact error to the user, then wait for instructions. Retry only if the error indicates a transient fault.
+If `add_node_to_cml_lab`, `configure_cml_node`, or `start_cml_node` returns an error, do not continue to the next step. Report the tool name, the arguments used, and the exact error to the user, then wait for instructions. Retry only if the error indicates a transient fault. Errors that include "CML says: ..." carry the server's own reason; read it before deciding what is wrong. If the error says CML did not answer in time, the request may still have taken effect, so check the current state before repeating it.
 
 **Why incremental beats `create_full_lab_topology`:** the full-import tool requires a complete, schema-valid Topology object — exact `version`, every node `id`, every interface `id`, and links referencing those interface IDs by hand. A single mismatch fails the whole import with little to localize the error. The incremental tools validate and return real UUIDs at each step, so failures are isolated and self-correcting.
 
@@ -35,7 +37,11 @@ If `add_node_to_cml_lab`, `configure_cml_node`, or `start_cml_node` returns an e
 
 ## Working with existing labs
 
-If the user references an existing lab by name or description, call `get_cml_labs` (or `get_cml_lab_by_title`) to retrieve its `lab_id` before any modification. Never create a new lab when the user intends to extend an existing one. Once you have the `lab_id`, resume at whatever step of the default sequence is appropriate (e.g., step 3 to add nodes, step 4 to connect them).
+If the user references an existing lab by name or description, call `get_cml_labs` (or `get_cml_lab_by_title`) to retrieve its `lab_id` before any modification. `get_cml_lab_by_title` needs the exact, case-sensitive title. `get_cml_labs` returns 100 labs at a time and says when there are more; page with `offset` before concluding that a lab doesn't exist. Never create a new lab when the user intends to extend an existing one. Once you have the `lab_id`, resume at whatever step of the default sequence is appropriate (e.g., step 3 to add nodes, step 4 to connect them).
+
+To change what is already there, use `modify_cml_lab` (title, description, notes, owner) and `modify_cml_node` (label, position, resources, tags, image, ...). Only the fields you pass are changed. Don't delete and recreate a node just to rename, move, or resize it.
+
+To copy a lab, use `clone_cml_lab`. To back one up, use `download_lab_topology`, which returns YAML to save as a file. It holds the configurations CML has stored, not unsaved changes on running devices.
 
 ## Connecting nodes (prescriptive — follow exactly)
 
@@ -65,7 +71,7 @@ The goal, not rigid rules: legible, conventional, minimal crossings. In practice
 - Align peers on a shared row/column (e.g. two core routers at the same `y`) and keep the layout roughly symmetric.
 - Route to minimize link crossings; if two valid placements exist, prefer the one with fewer crossings.
 
-For labs with distinct functional zones (Core, DMZ, Branch, etc.), group them visually with annotations so the human can read structure at a glance. `smart_annotations` (tag-based, auto-enclosing) are the lightest way to box and label a group; plain `rectangle` + `text` annotations work when you need manual placement. See `references/annotations-and-layout.md` for coordinate recipes and annotation arguments.
+For labs with distinct functional zones (Core, DMZ, Branch, etc.), group them visually with annotations so the human can read structure at a glance. Draw a `rectangle` behind the group and add a `text` annotation as its title. (Tag-based `smart_annotations` can only be created through `create_full_lab_topology`.) See `references/annotations-and-layout.md` for coordinate recipes and annotation arguments.
 
 ## Configuration: match the method to node state
 
@@ -77,29 +83,39 @@ Pick the tool by scenario; each row is independent:
 | Live incremental config | `send_cli_config_command` | BOOTED | `label` |
 | Live exec/show commands | `send_cli_command` | BOOTED | `label` |
 
-Notes: `configure_cml_node`'s `config` arg is a plain string of CLI lines. With `send_cli_config_command`, send config lines _without_ `configure terminal`/`end` — the tool handles mode entry.
+Notes: `configure_cml_node`'s `config` arg is a plain string of CLI lines. With `send_cli_config_command`, send config lines _without_ `configure terminal`/`end` — the tool handles mode entry. Both CLI tools take several commands in one call, one per line. Their output is not shortened, so prefer targeted commands (`show ip route ospf`) over huge ones (`show tech-support`). Confirm with the user before changing a running device's configuration, or running an exec command that disrupts it (`reload`, `clear ...`, `debug ...`).
 
 When the user just wants a working baseline, prefer seeding startup configs on CREATED nodes, then start the lab — rather than booting everything and configuring live.
 
 **Generating the baseline:** `scripts/base_config.py` emits a minimal, valid startup config for common node types (`iol-xe`, `ioll2-xe`, and the Alpine-based `alpine`/`server`/`desktop`) — setting the hostname, a `cisco`/`cisco` admin user, and `example.com` domain. Run `uv run scripts/base_config.py --node-type <type> --hostname <name> --interface-count <n>` and feed the output to `configure_cml_node`, then layer task-specific config on top. It matters most for `iol-xe`: IOS XE drops into the interactive initial-configuration dialog on first boot unless every ethernet interface already has some config present, and the script pre-seeds those interface stanzas (grouped in modules of 4) to prevent it. Alpine-based nodes get a shell script sourced at boot, not IOS CLI — configure their IP addresses with the Linux `ip` command.
 
-**Changing config after a node has booted:** `configure_cml_node` won't work on a running node — it needs CREATED state. Two options: for incremental changes to a live device, use `send_cli_config_command` (this is the usual path — don't wipe just to tweak config). To replace the _startup_ config wholesale, the node must return to CREATED, which means wiping it — a destructive step: confirm with the user, then `stop_cml_node` → `wipe_cml_node` → `configure_cml_node` → `start_cml_node`.
+**Changing config after a node has booted:** `configure_cml_node` won't work on a running node — it needs CREATED state. Two options: for incremental changes to a live device, use `send_cli_config_command` (this is the usual path — don't wipe just to tweak config). To replace the _startup_ config wholesale, the node must return to CREATED, which means wiping it — a destructive step: confirm with the user, then `stop_cml_node` → `wipe_cml_node` (with `confirm=true`) → `configure_cml_node` → `start_cml_node`.
 
 ## Verifying and troubleshooting
 
 - `get_nodes_for_cml_lab` / `get_all_links_for_lab` to confirm structure and read node state.
-- After starting a node, `get_console_log(lab_id, node_id)` to watch boot progress; pass `console=1` for the second serial port on multi-console nodes (some container nodes).
-- `start_cml_node(..., wait_for_convergence=true)` when a later step depends on the node being stable.
+- After starting a node, `get_console_log(lab_id, node_id)` to watch boot progress. It returns the latest 200 entries; raise `max_entries` to see earlier ones. Pass `console=1` for the second serial port on multi-console nodes (some container nodes).
+- `start_cml_node(..., wait_for_convergence=true)` when a later step depends on the node being stable. It waits up to `wait_timeout` seconds (default 600, maximum 3600); raise it for slow-booting images.
+- When a result includes a note such as "Showing packets 1-200 of 950", it is incomplete. Fetch the rest, or say that you only looked at part of it.
 - A link that shows STARTED but has one side down/down (no ARP, interface admin-up) usually means that endpoint's interface was never started — typically because its node was already running when the link was added. Call `connect_cml_link` before troubleshooting routing or device config. If that does not fix it, stop and tell the user plainly which node and interface is dark, and that toggling that interface's "Running" switch in the CML UI's Link Statistics pane should restore it. Do not keep chasing routing or carrier theories.
 
 ## Destructive operations — confirm first
 
-`wipe_cml_node`, `wipe_cml_lab`, `delete_cml_node`, and `delete_cml_lab` are irreversible. Always state exactly what will be destroyed and get an explicit "yes" before calling. Never wipe/delete as an implicit cleanup step.
+Every `wipe_*` and `delete_*` tool is irreversible and takes a `confirm` argument:
+
+1. Call the tool without `confirm`. Nothing is destroyed; the tool returns an **error** describing what would happen. This is the expected preview, not a failure.
+2. Tell the user exactly what will be destroyed and get an explicit "yes".
+3. Call it again with `confirm=true`.
+
+Never pass `confirm=true` on the first call unless the user has already approved that exact action, and never wipe/delete as an implicit cleanup step. Before destroying a lab the user may want back, offer `download_lab_topology` as a backup.
+
+Wiping needs the lab or node to be stopped first. `delete_cml_lab` and `delete_cml_node` stop and wipe it themselves.
 
 ## Gotchas
 
 - `connect_two_nodes` wants **interface UUIDs**, not node UUIDs. Always `get_interfaces_for_node` first.
 - Cabling to a running node can leave that endpoint's interface down while the link reads STARTED. Fix with `connect_cml_link`, not by cycling the link.
+- An error from a `wipe_*`/`delete_*` call without `confirm=true` is the preview step. See **Destructive operations**.
 - Applying config has two traps that differ by tool — node **state** (`configure_cml_node` needs CREATED, `send_cli_command`/`send_cli_config_command` need BOOTED) and node **identity** (`send_cli_command`/`send_cli_config_command` take the `label`; nearly everything else takes the UUID). See **Configuration** for the full rules.
 - Valid `node_definition` values are server-specific. Call `get_cml_node_definitions` (and `get_node_definition_detail` for interface counts/defaults) instead of assuming a device exists.
 - `add_node_to_cml_lab` auto-creates default interfaces; only `add_interface_to_node` when you've exhausted them.
@@ -109,8 +125,8 @@ When the user just wants a working baseline, prefer seeding startup configs on C
 
 - `references/node_selection_guidance.md` — which `node_definition` to prefer for a given role (routers, switches, hosts, firewalls, special nodes) and how to map loose requests ("a Nexus switch") to installed definitions. Read when picking node types or when the user names a device family rather than an exact definition.
 - `references/topology-schema.md` — the full `create_full_lab_topology` object shape. Read this only when calling `create_full_lab_topology` — either because the user supplied an already-structured topology object, or because the user explicitly demanded a single atomic import.
-- `references/annotations-and-layout.md` — coordinate recipes for common layouts (hub-spoke, spine-leaf, linear) and the argument shapes for text/shape/smart annotations and link conditioning. Read when laying out a non-trivial topology or adding visual grouping.
-- `references/operations.md` — lifecycle (start/stop lab, link and link-interface state), packet capture on links, link conditioning (latency/loss/jitter), and user/group/permission admin. Read when the task goes beyond building and configuring.
+- `references/annotations-and-layout.md` — coordinate recipes for common layouts (hub-spoke, spine-leaf, linear) and the argument shapes for text, shape and smart annotations. Read when laying out a non-trivial topology or adding visual grouping.
+- `references/operations.md` — lifecycle (start/stop lab, link and link-interface state), packet capture on links, link conditioning (latency/loss/jitter), user/group/permission admin, node and image definitions, and server health. Read when the task goes beyond building and configuring.
 
 ## Helper scripts
 
