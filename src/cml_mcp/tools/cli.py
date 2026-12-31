@@ -298,8 +298,7 @@ def register_tools(mcp: FastMCP) -> None:
         console: Console = 0,
     ) -> str:
         """
-        Send exec/operational-mode CLI commands to a running node via PyATS/Unicon, or the
-        CML 2.11+ /cli API when using API-token auth (e.g. "show version", "ping", "traceroute").
+        Send exec/operational-mode CLI commands to a running node (e.g. "show version", "ping", "traceroute").
         Identify the node by lab UUID and node label (NOT node UUID). Node must be in BOOTED state. Returns command output text.
 
         - Separate multiple commands with newlines. Each output is then labelled with its command.
@@ -330,7 +329,7 @@ def register_tools(mcp: FastMCP) -> None:
         console: Console = 0,
     ) -> str:
         """
-        Send configuration-mode CLI commands to a running node via PyATS/Unicon. Identify the
+        Send configuration-mode CLI commands to a running node. Identify the
         node by lab UUID and node label (NOT node UUID). Node must be in BOOTED state. Returns
         command output text.
 

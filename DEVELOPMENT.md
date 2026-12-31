@@ -193,6 +193,8 @@ async def get_nodes_for_cml_lab(lab_id: UUID4Type) -> SerializeAsAny[list[Node]]
 
 **Why `SerializeAsAny`?** It preserves the model's typed JSON Schema for MCP clients but tells Pydantic to serialize the actual dict or list of dicts. Without it FastMCP tries to serialize those dicts as model instances and emits `PydanticSerializationUnexpectedValue` warnings.
 
+**What clients see of that schema:** the `CompactSchemas` transform in `tools/compact.py` strips output schemas to names, types, enums, required fields and non-null defaults, because clients load all of them into the LLM's context up front. Only number fields keep their description. Put anything else the LLM must know about a result in the tool's docstring.
+
 Catch Pydantic `ValidationError` from upstream response validation before the generic exception handler and raise `sanitize_response_validation_error(e, "tool_name") from e`. Raw validation errors can expose rejected values in both MCP error text and server logs. The shared handler tells the client only that the response was invalid, and logs the tool name with each failing field and error type, never the values.
 
 **Dump-flag guidance:**
@@ -261,11 +263,11 @@ Set `DEBUG=true` in `.env` (or export it). All tool modules log under the `cml-m
 ```python
 from fastmcp.client import Client
 from fastmcp.client.transports import FastMCPTransport
-from cml_mcp.server import mcp
+from cml_mcp.server import server_mcp
 
-async with Client(FastMCPTransport(mcp)) as c:
+async with Client(FastMCPTransport(server_mcp)) as c:
     for tool in await c.list_tools():
-        print(tool.name, tool.inputSchema)
+        print(tool.name, tool.input_schema)
 ```
 
 This is exactly what `tests/test_schema_drift.py` does and is the fastest way to confirm what an LLM client will see.
@@ -298,7 +300,7 @@ See [tests/README.md](tests/README.md) and [tests/QUICK_START.md](tests/QUICK_ST
 
 All three are configured in [pyproject.toml](pyproject.toml). Auto-generated schemas under `src/cml_mcp/cml/` are excluded.
 
-`just check` runs all three in `--check` mode. To auto-fix formatting, run `just format`.
+`just check` runs all of these without changing any files. To auto-fix formatting, run `just format`.
 
 ### Pre-commit hooks
 
@@ -325,7 +327,13 @@ cml-mcp/
 │       ├── dependencies.py        # Shared CML client dep
 │       ├── cache.py               # Async session cache for HTTP mode
 │       ├── middleware.py          # HTTP middleware + ACL enforcement
-│       ├── model_helpers.py       # lenient_construct (only used by create_full_lab_topology)
+│       ├── model_helpers.py       # field_from, build_payload and lenient model construction
+│       ├── params.py              # Parameter types shared by several tools
+│       ├── errors.py              # Safe, useful ToolErrors
+│       ├── convergence.py         # Bounded wait for labs and nodes to boot
+│       ├── results.py             # Paging of long lists
+│       ├── compact.py             # Shrinks the tool schemas clients load up front
+│       ├── audit.py               # Audit log and tool-call metric
 │       ├── system.py
 │       ├── users_groups.py
 │       ├── node_definitions.py
@@ -340,6 +348,7 @@ cml-mcp/
 │   ├── conftest.py                # Fixtures; USE_MOCKS toggles mock ↔ live mode
 │   ├── test_cml_mcp.py            # Main test suite
 │   ├── test_schema_drift.py       # Catches CML schema drift in flattened tools
+│   ├── test_compact_schemas.py    # Fails if the tool list grows too large
 │   ├── mocks/                     # Pre-recorded JSON responses
 │   └── input_data/                # Sample topology YAML
 ├── AGENTS.md                      # Canonical tool authoring conventions

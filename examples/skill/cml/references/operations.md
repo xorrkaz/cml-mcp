@@ -47,6 +47,7 @@ Only reach for these when the user explicitly asks about multi-user access or pr
 A node definition describes a device type; an image definition ties it to disk images. These affect every user of the server, so only change them when asked.
 
 - To add a device type: `create_cml_node_definition(definition_yaml)`, then `create_cml_image_definition(image_id, node_definition_id, label, disk_image, ...)`. There is no upload tool. The user uploads disk images through the CML UI, then `list_cml_uploaded_image_files` shows the exact file names.
+- Creating or modifying a node definition returns only its id. Call `get_node_definition_detail` to check what was stored.
 - `modify_cml_node_definition` **replaces** the whole definition: anything missing from the YAML is lost. Start from `get_node_definition_detail`, change what is needed, and send everything back. The YAML must include the `inherited` section.
 - `modify_cml_image_definition` changes only the fields you pass, with one exception: CML resets `configuration` on every change unless you supply it again. Disk images can't be changed; create a new image definition instead.
 - `delete_cml_image_definition` / `delete_cml_node_definition` need `confirm=true`. Delete the image definitions that use a node definition first. Disk files are kept.

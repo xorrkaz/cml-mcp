@@ -24,7 +24,7 @@ This is accomplished through the [Model Context Protocol (MCP)](https://modelcon
 - **Link Management:** Connect nodes, configure link conditioning (bandwidth, latency, jitter, loss), and control link states.
 - **Packet Capture:** Start, stop, and retrieve packet captures (PCAP) from network links for traffic analysis with Wireshark or other tools.
 - **Node Configuration:** Configure node startup configurations and send CLI commands to running devices.
-- **Run Commands on Devices:** Using [PyATS](https://developer.cisco.com/pyats/), MCP clients can execute commands on virtual devices within CML labs.
+- **Run Commands on Devices:** MCP clients can execute commands on virtual devices within CML labs. CML 2.11 and later run them through the CML API; older versions need [PyATS](https://developer.cisco.com/pyats/) on the machine running this server.
 - **Console Log Access:** Retrieve console logs from running nodes for troubleshooting and monitoring, with support for selecting specific serial console ports.
 - **Modular Architecture:** Tools are organized into logical modules (labs, nodes, links, pcap, etc.) for maintainability and extensibility.
 - **Access Control Lists (HTTP Mode):** When running in HTTP transport mode, you can restrict which users can access which tools using a YAML-based ACL configuration file.
@@ -69,7 +69,7 @@ The easiest way to get started is using `uvx` with Claude Desktop (or other MCP-
 
 **Need more capabilities?**
 
-- For **device CLI command execution**, use `cml-mcp[pyats]` instead of `cml-mcp` in the args
+- For **device CLI command execution** on CML versions before 2.11, use `cml-mcp[pyats]` instead of `cml-mcp` in the args (CML 2.11 and later don't need it)
 - For **Docker, Windows (WSL), or HTTP server mode**, see [INSTALLATION.md](https://github.com/xorrkaz/cml-mcp/blob/main/INSTALLATION.md)
 
 **Where to find your configuration file:**
@@ -116,14 +116,14 @@ The server provides 62 MCP tools organized into the following categories:
 - **wipe_cml_node** - Wipe node data (destructive; requires confirm=true)
 - **delete_cml_node** - Delete a node (destructive; requires confirm=true)
 - **get_console_log** - Get console output history for a node; optional `console` index selects the serial port (default `0`; Docker-based nodes often use both `0` and `1`), and `max_entries` how much of the recent log to return (default 200)
-- **send_cli_command** - Execute exec/operational-mode CLI commands on running nodes (requires PyATS); optional `console` index selects which serial port to use
-- **send_cli_config_command** - Execute configuration-mode CLI commands on running nodes (requires PyATS); optional `console` index selects which serial port to use
+- **send_cli_command** - Execute exec/operational-mode CLI commands on running nodes (requires PyATS before CML 2.11); optional `console` index selects which serial port to use
+- **send_cli_config_command** - Execute configuration-mode CLI commands on running nodes (requires PyATS before CML 2.11); optional `console` index selects which serial port to use
 
 ### Node and Image Definitions (admin only)
 
 - **list_cml_uploaded_image_files** - List image files in the drop folder that no image definition uses yet (upload them through the CML UI or `virl2_client`)
-- **create_cml_node_definition** - Create a node definition from YAML
-- **modify_cml_node_definition** - Replace an existing node definition with a complete YAML document
+- **create_cml_node_definition** - Create a node definition from YAML; returns its ID
+- **modify_cml_node_definition** - Replace an existing node definition with a complete YAML document; returns its ID
 - **delete_cml_node_definition** - Delete a node definition (requires confirmation)
 - **create_cml_image_definition** - Create an image definition with up to four disks (`disk_image` … `disk_image_4`)
 - **modify_cml_image_definition** - Change an existing image definition; other fields are kept, except `configuration`, which CML resets unless it is supplied again
@@ -250,7 +250,7 @@ For development setup, testing, and code style information, see [DEVELOPMENT.md]
 
 #### "Module not found" or import errors
 
-Make sure you've installed the package with all extras if you need PyATS support:
+Make sure you've installed the package with all extras if you need PyATS support (CLI commands on CML versions before 2.11):
 
 ```sh
 uvx cml-mcp[pyats]  # For uvx installations
@@ -260,11 +260,25 @@ uvx cml-mcp[pyats]  # For uvx installations
 
 TLS certificate verification is **enabled by default** (`CML_VERIFY_SSL=true`). Because CML ships with a self-signed certificate, verification will fail out of the box with an SSL error. Set `CML_VERIFY_SSL=false` in your environment configuration to disable verification, or install a CA-signed certificate on your CML server (alternatively, set `CA_BUNDLE` to a file containing your self-signed certificate).
 
-#### PyATS command execution fails
+#### CLI command execution fails
+
+Check that the node has finished booting. PyATS is only used with CML versions before 2.11. If yours is older:
 
 1. Ensure PyATS is installed with `cml-mcp[pyats]`
 2. Verify `PYATS_USERNAME`, `PYATS_PASSWORD`, and `PYATS_AUTH_PASS` are set correctly
 3. On Windows, use WSL or Docker for PyATS support
+4. Connect with a CML username and password: PyATS can't use an API token
+5. Make sure this server can reach the CML console server (SSH), not only its HTTPS port
+
+#### "CML returned an invalid response"
+
+CML sent a field in a form this server does not expect, often because the CML version is newer. The server log names each failing field and the reason, but never its value:
+
+```text
+Invalid CML response for get_nodes_for_cml_lab: hide_links (bool_type)
+```
+
+Include that line and your CML version when you [open an issue](https://github.com/xorrkaz/cml-mcp/issues).
 
 For more troubleshooting help, see [INSTALLATION.md](https://github.com/xorrkaz/cml-mcp/blob/main/INSTALLATION.md).
 

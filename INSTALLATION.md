@@ -5,7 +5,7 @@ This guide will help you set up the CML MCP server so you can control Cisco Mode
 **Choose Your Installation Method:**
 
 - **Just want to try it out?** → Use the [uvx quick start](#using-uvx-easiest) (easiest, no manual installation needed)
-- **Want to run CLI commands on devices?** → See [With CLI Command Support](#with-cli-command-support-linuxmac)
+- **Want to run CLI commands on devices?** → With CML 2.11 or later, any installation works. For older versions, see [With CLI Command Support](#with-cli-command-support-linuxmac)
 - **Need to share with your team?** → Try [HTTP Transport mode](#http-transport)
 - **Running on Windows?** → Check out [Windows-specific options](#with-cli-command-support-windowswsl)
 
@@ -37,14 +37,16 @@ This guide will help you set up the CML MCP server so you can control Cisco Mode
 
 **Optional Enhancements:**
 
-- **PyATS support** - Automatically included when you install `cml-mcp[pyats]` - enables sending CLI commands directly to your network devices
+- **PyATS support** - Included when you install `cml-mcp[pyats]`. Only needed to send CLI commands to devices on CML versions before 2.11; newer versions run the commands through the CML API
 - **Node.js 18 or later** - Only needed for [HTTP Transport mode](#http-transport) with shared deployments
 
 ### Windows Users - Special Notes
 
 **Good news:** Basic functionality (creating labs, adding nodes, configuring devices) works great on Windows!
 
-**The catch:** If you want to execute CLI commands directly on running devices (using the `send_cli_command` / `send_cli_config_command` tools), you'll need one of these options:
+With CML 2.11 or later, CLI commands work too, and the basic installation is all you need.
+
+**The catch:** With older CML versions, executing CLI commands on running devices (using the `send_cli_command` / `send_cli_config_command` tools) needs PyATS, which doesn't run natively on Windows. You'll need one of these options:
 
 1. **Windows Subsystem for Linux (WSL)** - Recommended for most users
    - Install WSL2 and Ubuntu from the Microsoft Store
@@ -55,10 +57,10 @@ This guide will help you set up the CML MCP server so you can control Cisco Mode
    - Install Docker Desktop for Windows
    - Follow the [Docker instructions](#with-cli-command-support-docker) below
 
-3. **Basic installation without CLI** - Simplest option
-   - Everything works except `send_cli_command` / `send_cli_config_command`
+3. **Basic installation without PyATS** - Simplest option
+   - Everything works except `send_cli_command` / `send_cli_config_command` (these work too with CML 2.11 or later)
    - You can still configure devices, just not execute show commands interactively
-   - Follow the [basic installation](#basic-installation-no-cli-support) below
+   - Follow the [basic installation](#basic-installation) below
 
 ## Standard I/O (stdio) Transport
 
@@ -79,9 +81,9 @@ This is the simplest way to connect your AI assistant (like Claude Desktop) dire
 >
 > For example, replace `"uvx"` with `"/Users/alice/.local/bin/uvx"` on macOS, or `"C:\Users\alice\.local\bin\uvx.exe"` on Windows.
 
-#### Basic Installation (No CLI Support)
+#### Basic Installation
 
-This configuration gives you most features and works on any platform (Linux, Mac, Windows). You'll be able to create labs, add devices, configure them, and more. The only thing you won't be able to do is execute show commands directly on running devices.
+This configuration gives you most features and works on any platform (Linux, Mac, Windows). You'll be able to create labs, add devices, configure them, and more. With CML 2.11 or later, you can also run CLI commands on running devices. On older versions, that needs one of the CLI support setups below.
 
 **Step 1:** Locate your MCP client's configuration file (e.g., for Claude Desktop, it's `claude_desktop_config.json`)
 
@@ -117,7 +119,9 @@ This configuration gives you most features and works on any platform (Linux, Mac
 
 #### With CLI Command Support (Linux/Mac)
 
-**What's different?** This installation includes PyATS, Cisco's Python testing framework. With it enabled, you can ask the AI to execute show commands on your routers and switches, like "Show me the OSPF neighbors on Router1" or "What's the interface status on Switch2?"
+> **CML 2.11 or later?** You don't need this section. The basic installation already runs CLI commands, through the CML API, and the `PYATS_*` variables are not used.
+
+**What's different?** This installation includes PyATS, Cisco's Python testing framework, which CML versions before 2.11 need for CLI commands. With it enabled, you can ask the AI to execute show commands on your routers and switches, like "Show me the OSPF neighbors on Router1" or "What's the interface status on Switch2?"
 
 **Note:** The key difference here is `cml-mcp[pyats]` instead of just `cml-mcp`, plus three additional environment variables for device authentication.
 
@@ -159,7 +163,7 @@ This configuration gives you most features and works on any platform (Linux, Mac
 
 #### With CLI Command Support (Windows/WSL)
 
-Windows users wanting CLI command support should use WSL:
+Windows users wanting CLI command support on CML versions before 2.11 should use WSL:
 
 ```json
 {
@@ -243,7 +247,7 @@ An alternative is to use FastMCP CLI to install the server into your favorite cl
     cd cml-mcp
     ```
 
-2. Run `uv sync` to install all the correct dependencies, including FastMCP. **Note:** on Linux and Mac, run `uv sync --all-extras` to get CLI command support.
+2. Run `uv sync` to install all the correct dependencies, including FastMCP. **Note:** on Linux and Mac, run `uv sync --all-extras` to get CLI command support for CML versions before 2.11.
 
 3. Create a `.env` file with the following variables set:
 
@@ -292,7 +296,7 @@ HTTP transport mode runs the MCP server as a standalone web service that multipl
 ```sh
 uv venv
 source .venv/bin/activate
-uv pip install cml-mcp # or cml-mcp[pyats] to get CLI command support
+uv pip install cml-mcp # or cml-mcp[pyats] for CLI commands on CML versions before 2.11
 ```
 
 Or for development, clone the repository and sync dependencies:
@@ -300,7 +304,7 @@ Or for development, clone the repository and sync dependencies:
 ```sh
 git clone https://github.com/xorrkaz/cml-mcp.git
 cd cml-mcp
-uv sync # add --all-extras to get CLI command support
+uv sync # add --all-extras for CLI commands on CML versions before 2.11
 ```
 
 #### Step 2: Set environment variables
@@ -367,7 +371,7 @@ The server will start and listen for plain HTTP connections on the configured ad
 
 - **CML Credentials**: Instead of being set via environment variables (`CML_USERNAME`/`CML_PASSWORD`), CML credentials are provided via the `X-Authorization` HTTP header using Basic authentication format.
 - **Optional fallback credentials (opt-in)**: By default, HTTP requests with no `X-Authorization` header are rejected. To allow such requests to fall back to a server-configured identity, set `CML_MCP_ALLOW_UNAUTHENTICATED=true` **and** set `CML_USERNAME`/`CML_PASSWORD`. The fallback applies **only** to requests that use the statically configured `CML_URL` — a request that supplies its own `X-CML-Server-URL` is always required to authenticate, so the configured credentials can never be forwarded to a client-chosen (potentially attacker-controlled) server. **Security warning:** with the fallback enabled, any client that can reach the HTTP port can act as the configured identity without authenticating. Only enable this for trusted single-tenant deployments (e.g. a personal lab). The server logs a warning at startup whenever the fallback is active.
-- **PyATS Credentials**: For CLI command execution, PyATS credentials can be provided via the `X-PyATS-Authorization` header (Basic auth) instead of `PYATS_USERNAME`/`PYATS_PASSWORD` environment variables, and the enable password via the `X-PyATS-Enable` header instead of `PYATS_AUTH_PASS`.
+- **PyATS Credentials**: Only used for CLI command execution on CML versions before 2.11. PyATS credentials can be provided via the `X-PyATS-Authorization` header (Basic auth) instead of `PYATS_USERNAME`/`PYATS_PASSWORD` environment variables, and the enable password via the `X-PyATS-Enable` header instead of `PYATS_AUTH_PASS`.
 - **Multiple CML Hosts**: When running in HTTP mode, clients can connect to different CML servers by providing the `X-CML-Server-URL` header. For security, you must configure allowed URLs via the `CML_ALLOWED_URLS` environment variable (comma-separated list) or `CML_URL_PATTERN` (regex pattern). Matching compares only the **scheme, host, and port** of the requested URL — any userinfo (e.g. `https://trusted.example.com@evil.example.com`), path, or query is ignored, so a credentials-style prefix cannot be used to spoof an allowed host. `CML_URL_PATTERN` is applied to a canonical `scheme://host:port` origin (default ports 80/443 are filled in when omitted).
 - **SSL verification**: The `X-CML-Verify-SSL` header (`true`/`false`) is honored **only** when the client supplies its own CML server via `X-CML-Server-URL`. Requests that fall back to the statically configured `CML_URL` always use the server's `CML_VERIFY_SSL` setting and cannot downgrade SSL verification via the header.
 - **Unauthenticated tool discovery**: MCP protocol initialization (`initialize`) and tool listing (`tools/list`) do **not** require credentials. This allows AI clients such as Cisco AI Canvas to discover available tools before the user has supplied CML credentials. Actual tool calls always require authentication.
@@ -796,7 +800,7 @@ For other exporters, sampling, or auto-instrumentation options, see FastMCP's [t
 
 - `CML_VERIFY_SSL` - Verify SSL certificates (default: `true`). CML ships with a self-signed certificate, so most users must set this to `false` (or install a CA-signed certificate / point `CA_BUNDLE` at the self-signed cert).
 - `DEBUG` - Enable debug logging (default: `false`)
-- `PYATS_USERNAME` - Device username for CLI commands
+- `PYATS_USERNAME` - Device username for CLI commands (`PYATS_*` variables are only used with CML versions before 2.11)
 - `PYATS_PASSWORD` - Device password for CLI commands
 - `PYATS_AUTH_PASS` - Device enable password for CLI commands
 - `ENABLE_OTEL` - Set to `true` to enable the built-in OpenTelemetry OTLP/gRPC trace exporter (default: `false`; requires `cml-mcp[opentelemetry]`)
