@@ -91,7 +91,7 @@ def register_tools(mcp: FastMCP) -> None:  # noqa: C901
     async def get_nodes_for_cml_lab(lab_id: UUID4Type) -> SerializeAsAny[list[Node]]:
         """
         List all nodes in a lab by lab UUID. Returns id, label, node_definition, x/y, state,
-        interfaces, and operational data (CPU, RAM, serial consoles).
+        and operational data (CPU, RAM, serial consoles). For interfaces, use get_interfaces_for_node.
 
         Examples:
         - "List all nodes in my CML lab"
@@ -150,7 +150,10 @@ def register_tools(mcp: FastMCP) -> None:  # noqa: C901
         cpu_limit: CpuLimit = None,
         data_volume: DiskSpace = None,
         boot_disk_size: DiskSpace = None,
-        tags: Annotated[TagArray | None, Field(description="Tags to attach to the node.")] = None,
+        tags: Annotated[
+            TagArray | None,
+            Field(description="Tags to attach to the node. CML draws a box (smart annotation) around nodes that share a tag."),
+        ] = None,
         configuration: Annotated[str | None, field_from(NodeCreate, "configuration")] = None,
         parameters: Annotated[dict[str, str | None] | None, field_from(NodeCreate, "parameters")] = None,
         hide_links: Annotated[bool | None, field_from(NodeCreate, "hide_links")] = None,
@@ -160,10 +163,11 @@ def register_tools(mcp: FastMCP) -> None:  # noqa: C901
         """
         Add a node to an existing lab. Returns the new node's UUID. Default interfaces are auto-created.
 
-        Required: lab_id (lab UUID), node_definition (e.g. "alpine", "iosv", "csr1000v" -- discover via get_cml_node_definitions).
+        Required: lab_id (lab UUID), node_definition (e.g. "alpine", "iosv", "csr1000v" -- discover via get_cml_node_definitions,
+        and choose one that has an image installed).
         Optional: label (1-128 chars), x/y coordinates (-15000..15000), image_definition, ram (MB, 1-1048576),
         cpus (1-128), cpu_limit (%, 20-100), data_volume (GB, 0-4096), boot_disk_size (GB, 0-4096),
-        tags (list of strings), configuration (string or dict), parameters (dict), hide_links (bool),
+        tags (list of strings), configuration (string), parameters (dict), hide_links (bool),
         priority (0-10000), pyats (PyATS credentials dict).
 
         Examples:
@@ -287,7 +291,7 @@ def register_tools(mcp: FastMCP) -> None:  # noqa: C901
     ) -> bool:
         """
         Set the startup configuration for a node by lab and node UUID. The `config` is a plain
-        string of device CLI commands. Node must be in the CREATED state (newly added or wiped).
+        string of device CLI commands. Node must be in the DEFINED_ON_CORE state (newly added or wiped).
 
         Prefer this over starting the node and using send_cli_command -- it is faster and avoids
         needing the node to be running.

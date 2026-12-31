@@ -93,7 +93,7 @@ def register_tools(mcp: FastMCP) -> None:
     async def get_all_links_for_lab(lab_id: UUID4Type) -> SerializeAsAny[list[LinkResponse]]:
         """
         List all links in a lab by lab UUID. Returns id, label, interface_a, interface_b,
-        node_a, node_b, state, and capture_key (for packet capture).
+        node_a, node_b, state, and link_capture_key (for packet capture).
 
         Examples:
         - "Show all links in lab abc123"

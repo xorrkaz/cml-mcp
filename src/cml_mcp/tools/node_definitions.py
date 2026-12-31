@@ -89,10 +89,12 @@ def register_tools(mcp: FastMCP) -> None:  # noqa: C901
     )
     async def get_cml_node_definitions() -> SerializeAsAny[list[SuperSimplifiedNodeDefinitionResponse]]:
         """
-        List all available node types on this CML server. Returns id, label, general_nature
-        (switch/router/server/desktop), and schema_version.
+        List all available node types on this CML server. Returns id, general (nature such as router, switch,
+        firewall or server, and description), device (interface counts), and image_definitions (installed images).
 
-        Use this to discover valid `node_definition` values before calling add_node_to_cml_lab.
+        Use this to discover valid `node_definition` values before calling add_node_to_cml_lab. A node type with an empty
+        image_definitions list has no image installed and cannot start, except external_connector and unmanaged_switch,
+        which need none.
 
         Examples:
         - "What node types can I use in CML?"

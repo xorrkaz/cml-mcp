@@ -87,8 +87,8 @@ def register_tools(mcp: FastMCP) -> None:
         mac_address: MACAddress = None,
     ) -> SerializeAsAny[list[SimplifiedInterfaceResponse]]:
         """
-        Add a new interface to a node. Returns interface details (id, node, slot, type, MAC).  Note: depending on
-        the slot requested, multiple interfaces may be added, so a list of added interfaces is returned.
+        Add a new interface to a node. Returns a list of the added interfaces (id, label, is_connected, device_name),
+        because requesting a slot can add several.
 
         Required: lab_id (lab UUID), node (node UUID). Optional: slot (0-128), mac_address (e.g. "00:11:22:33:44:55").
 
@@ -125,8 +125,8 @@ def register_tools(mcp: FastMCP) -> None:
         node_id: UUID4Type,
     ) -> SerializeAsAny[list[SimplifiedInterfaceResponse]]:
         """
-        List all interfaces on a node by lab and node UUID. Returns id, node, label, slot, type,
-        MAC address, and IP configuration.
+        List all interfaces on a node by lab and node UUID. Returns id, label (e.g. "Ethernet0/0"), is_connected,
+        and device_name. An interface with is_connected=false is free to use with connect_two_nodes.
 
         Examples:
         - "List the interfaces on R1"

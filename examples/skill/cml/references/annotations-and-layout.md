@@ -24,7 +24,7 @@ General rules: hierarchy flows top→bottom (or center→out for hub designs); a
 
 Annotations are visual only — they don't affect connectivity. Two ways to group/label:
 
-**Smart annotations** auto-enclose all nodes sharing a `tag`. No tool adds, changes, or lists them on an existing lab: they can only be set in the `smart_annotations` list of a `create_full_lab_topology` import. When building incrementally, use manual annotations. In an import, tag the relevant nodes (via the node `tags` field), then reference that tag:
+**Smart annotations** auto-enclose all nodes sharing a `tag`. CML creates one automatically, with default styling, when a node gets a new tag, so set `tags` in `add_node_to_cml_lab` or `modify_cml_node`. This also means that tagging nodes for any other reason draws a box. `get_annotations_for_cml_lab` doesn't list smart annotations; they appear under `smart_annotations` in `download_lab_topology`. No tool changes the label, colors or padding on an existing lab: use manual annotations when those matter. In a `create_full_lab_topology` import you can set them, by tagging the nodes and then referencing that tag in the `smart_annotations` list:
 
 ```json
 { "tag": "core", "label": "Core", "fill_color": "rgba(0,120,255,0.08)",

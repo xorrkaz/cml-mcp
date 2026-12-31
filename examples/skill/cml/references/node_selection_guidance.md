@@ -2,9 +2,9 @@
 
 Read when choosing which `node_definition` to use for a device role, or when the user names a device family ("a router", "a Nexus switch") rather than an exact definition.
 
-These are **preference defaults**, not overrides of the SKILL.md workflow. Always confirm a definition actually exists on this server with `get_cml_node_definitions` first — installed sets differ. When several installed definitions could satisfy a generic request, follow SKILL.md: present the recommended default below *and* name the other matches, and let the user choose. Use `get_node_definition_detail` for a definition's interface names and counts.
+These are **preference defaults**, not overrides of the SKILL.md workflow. Always confirm a definition actually exists on this server with `get_cml_node_definitions` first — installed sets differ. Also check its `image_definitions` list: if that is empty, no image is installed and the node cannot start (only `external_connector` and `unmanaged_switch` need no image). When several installed definitions could satisfy a generic request, follow SKILL.md: present the recommended default below *and* name the other matches, and let the user choose. Use `get_node_definition_detail` for a definition's interface names and counts.
 
-CML users draw node types from three sources: standard reference platforms (shipped, low-resource), supplemental reference platforms (shipped but heavier, not always installed), and community node types (user-added). A definition being "preferred" here only helps if it's in the `get_cml_node_definitions` list.
+CML users draw node types from three sources: standard reference platforms (shipped, low-resource), supplemental reference platforms (shipped but heavier, not always installed), and community node types (user-added). A definition being "preferred" here only helps if it's in the `get_cml_node_definitions` list with an image.
 
 ## Switches
 

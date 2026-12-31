@@ -21,9 +21,10 @@ Default sequence:
 2. `get_cml_node_definitions` once, to learn valid `node_definition` values for this server. Do not guess names like `csr1000v`/`iosv` — servers differ in what's installed.
    1. Call the tool and check the result. If it returns an error or an empty list, stop immediately and tell the user: the server returned no node definitions and you cannot proceed without them. Do not guess any `node_definition` value.
    2. **If the device type the user asked for isn't in the returned list, stop and tell them** — name the closest available definitions and let them choose. Never silently substitute a different device type.
-   3. **If two or more definitions share the same vendor and device family as the requested device** (matching the family name in the definition name or the description's product line — e.g. "a Cisco router" matching `iol-xe`, `iosv`, `csr1000v`, `cat8000v`), list each one by its exact name and ask the user to choose before proceeding. Do not silently choose the first match.
-   4. Otherwise, use the single matching definition.
-   5. For which definition to recommend as the default among installed options (e.g. `iol-xe` for routers, `ioll2-xe` for switches), see `references/node_selection_guidance.md`.
+   3. **Only choose definitions that have an image installed.** Many are listed with an empty `image_definitions` list: such a node can be added but not started. `external_connector` and `unmanaged_switch` are the exceptions; they need no image. If the requested device type has no image, treat it like a missing one: tell the user and name the closest definitions that do.
+   4. **If two or more definitions with images share the same vendor and device family as the requested device** (matching the family name in the definition name or the description's product line — e.g. "a Cisco router" matching `iol-xe`, `iosv`, `csr1000v`, `cat8000v`), list each one by its exact name and ask the user to choose before proceeding. Do not silently choose the first match.
+   5. Otherwise, use the single matching definition.
+   6. For which definition to recommend as the default among installed options (e.g. `iol-xe` for routers, `ioll2-xe` for switches), see `references/node_selection_guidance.md`.
 3. `add_node_to_cml_lab` per device. Set `label`, `node_definition`, and `x`/`y` (see Layout). If you already know the startup config, you can pass it here as `configuration` instead of calling `configure_cml_node` later. Each add auto-creates that definition's default interfaces.
 4. Connect nodes (see Connecting nodes — this is the step most often done wrong).
 5. Apply configuration (see Configuration).
@@ -71,7 +72,7 @@ The goal, not rigid rules: legible, conventional, minimal crossings. In practice
 - Align peers on a shared row/column (e.g. two core routers at the same `y`) and keep the layout roughly symmetric.
 - Route to minimize link crossings; if two valid placements exist, prefer the one with fewer crossings.
 
-For labs with distinct functional zones (Core, DMZ, Branch, etc.), group them visually with annotations so the human can read structure at a glance. Draw a `rectangle` behind the group and add a `text` annotation as its title. (Tag-based `smart_annotations` can only be created through `create_full_lab_topology`.) See `references/annotations-and-layout.md` for coordinate recipes and annotation arguments.
+For labs with distinct functional zones (Core, DMZ, Branch, etc.), group them visually with annotations so the human can read structure at a glance. Draw a `rectangle` behind the group and add a `text` annotation as its title. For a quick version, give the nodes of a zone the same tag: CML then draws a box (a smart annotation) around them automatically. Use one or the other for a zone, not both. See `references/annotations-and-layout.md` for coordinate recipes and annotation arguments.
 
 ## Configuration: match the method to node state
 
@@ -79,17 +80,17 @@ Pick the tool by scenario; each row is independent:
 
 | Scenario | Tool | Node state required | Node identity arg |
 |---|---|---|---|
-| Initial/startup config | `configure_cml_node` | CREATED | UUID (`node_id`) |
+| Initial/startup config | `configure_cml_node` | DEFINED_ON_CORE | UUID (`node_id`) |
 | Live incremental config | `send_cli_config_command` | BOOTED | `label` |
 | Live exec/show commands | `send_cli_command` | BOOTED | `label` |
 
 Notes: `configure_cml_node`'s `config` arg is a plain string of CLI lines. With `send_cli_config_command`, send config lines _without_ `configure terminal`/`end` — the tool handles mode entry. Both CLI tools take several commands in one call, one per line. Their output is not shortened, so prefer targeted commands (`show ip route ospf`) over huge ones (`show tech-support`). Confirm with the user before changing a running device's configuration, or running an exec command that disrupts it (`reload`, `clear ...`, `debug ...`).
 
-When the user just wants a working baseline, prefer seeding startup configs on CREATED nodes, then start the lab — rather than booting everything and configuring live.
+When the user just wants a working baseline, prefer seeding startup configs on DEFINED_ON_CORE nodes (newly added or wiped), then start the lab — rather than booting everything and configuring live.
 
 **Generating the baseline:** `scripts/base_config.py` emits a minimal, valid startup config for common node types (`iol-xe`, `ioll2-xe`, and the Alpine-based `alpine`/`server`/`desktop`) — setting the hostname, a `cisco`/`cisco` admin user, and `example.com` domain. Run `uv run scripts/base_config.py --node-type <type> --hostname <name> --interface-count <n>` and feed the output to `configure_cml_node`, then layer task-specific config on top. It matters most for `iol-xe`: IOS XE drops into the interactive initial-configuration dialog on first boot unless every ethernet interface already has some config present, and the script pre-seeds those interface stanzas (grouped in modules of 4) to prevent it. Alpine-based nodes get a shell script sourced at boot, not IOS CLI — configure their IP addresses with the Linux `ip` command.
 
-**Changing config after a node has booted:** `configure_cml_node` won't work on a running node — it needs CREATED state. Two options: for incremental changes to a live device, use `send_cli_config_command` (this is the usual path — don't wipe just to tweak config). To replace the _startup_ config wholesale, the node must return to CREATED, which means wiping it — a destructive step: confirm with the user, then `stop_cml_node` → `wipe_cml_node` (with `confirm=true`) → `configure_cml_node` → `start_cml_node`.
+**Changing config after a node has booted:** `configure_cml_node` won't work on a running node — it needs DEFINED_ON_CORE state. Two options: for incremental changes to a live device, use `send_cli_config_command` (this is the usual path — don't wipe just to tweak config). To replace the _startup_ config wholesale, the node must return to DEFINED_ON_CORE, which means wiping it — a destructive step: confirm with the user, then `stop_cml_node` → `wipe_cml_node` (with `confirm=true`) → `configure_cml_node` → `start_cml_node`.
 
 ## Verifying and troubleshooting
 
@@ -116,8 +117,8 @@ Wiping needs the lab or node to be stopped first. `delete_cml_lab` and `delete_c
 - `connect_two_nodes` wants **interface UUIDs**, not node UUIDs. Always `get_interfaces_for_node` first.
 - Cabling to a running node can leave that endpoint's interface down while the link reads STARTED. Fix with `connect_cml_link`, not by cycling the link.
 - An error from a `wipe_*`/`delete_*` call without `confirm=true` is the preview step. See **Destructive operations**.
-- Applying config has two traps that differ by tool — node **state** (`configure_cml_node` needs CREATED, `send_cli_command`/`send_cli_config_command` need BOOTED) and node **identity** (`send_cli_command`/`send_cli_config_command` take the `label`; nearly everything else takes the UUID). See **Configuration** for the full rules.
-- Valid `node_definition` values are server-specific. Call `get_cml_node_definitions` (and `get_node_definition_detail` for interface counts/defaults) instead of assuming a device exists.
+- Applying config has two traps that differ by tool — node **state** (`configure_cml_node` needs DEFINED_ON_CORE, `send_cli_command`/`send_cli_config_command` need BOOTED) and node **identity** (`send_cli_command`/`send_cli_config_command` take the `label`; nearly everything else takes the UUID). See **Configuration** for the full rules.
+- Valid `node_definition` values are server-specific. Call `get_cml_node_definitions` (and `get_node_definition_detail` for interface counts/defaults) instead of assuming a device exists, and check that its `image_definitions` list isn't empty.
 - `add_node_to_cml_lab` auto-creates default interfaces; only `add_interface_to_node` when you've exhausted them.
 - Node coordinates and most resources are optional, but **set `x`/`y` anyway** — unplaced nodes stack at the origin and produce an unreadable canvas.
 

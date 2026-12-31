@@ -51,12 +51,13 @@ def register_tools(mcp: FastMCP) -> None:
     )
     async def get_cml_information() -> SerializeAsAny[SystemInformation]:
         """
-        Get CML server info: version, hostname, uptime, ready status, and configuration details.
+        Get CML server info: version, ready (whether nodes can be started), enabled features, authentication request
+        timeout in seconds, MAC address prefix (oui), and whether SSH key login is allowed. Does not include the hostname or uptime.
 
         Examples:
         - "What version of CML is this?"
         - "Show me the CML server info"
-        - "How long has the CML server been up?"
+        - "Is the CML server ready to start nodes?"
         """
 
         client = get_cml_client_dep()
