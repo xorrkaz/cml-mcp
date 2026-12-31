@@ -38,6 +38,7 @@ from cml_mcp.border_style import (
     BorderStyleLiteral,
     border_style_for_api,
     border_style_from_api,
+    clear_empty_line_ends,
 )
 from cml_mcp.cml.simple_webserver.schemas.annotations import (
     CoordinateFloat,
@@ -114,7 +115,7 @@ def register_tools(mcp: FastMCP) -> None:
                 model = _ANNOTATION_RESPONSE_TYPES.get(ann_type)
                 if model is None:
                     raise ToolError(f"Unknown annotation type: {ann_type!r}. " f"Expected one of {sorted(_ANNOTATION_RESPONSE_TYPES)}.")
-                annotation = _normalize_border_style_fields(annotation)
+                annotation = clear_empty_line_ends(_normalize_border_style_fields(annotation))
                 # See DEVELOPMENT.md "Object-typed return values" for why this is a dict, not a model instance.
                 ann_list.append(model(**annotation).model_dump(exclude_unset=True))
             return ann_list

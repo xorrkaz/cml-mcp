@@ -37,7 +37,7 @@ from fastmcp import Context, FastMCP
 from fastmcp.exceptions import ToolError
 from pydantic import Field, SerializeAsAny, ValidationError
 
-from cml_mcp.border_style import normalize_topology_border_styles, wire_topology_border_styles
+from cml_mcp.border_style import clear_empty_topology_line_ends, normalize_topology_border_styles, wire_topology_border_styles
 from cml_mcp.cml.simple_common.schemas.types import UUID4_REG, UUID4Type
 from cml_mcp.cml.simple_webserver.schemas.common import UserName
 from cml_mcp.cml.simple_webserver.schemas.labs import Lab, LabAssociations, LabNotes, LabRequest, LabTitle
@@ -130,7 +130,7 @@ async def download_lab_file(lab_id: UUID4Type, client: CMLClient) -> str:
     yaml_data = yaml.safe_load(text)
     if isinstance(yaml_data, dict):
         normalize_topology_border_styles(yaml_data)
-        return yaml.dump(yaml_data, sort_keys=False)
+        return yaml.dump(clear_empty_topology_line_ends(yaml_data), sort_keys=False)
     return text
 
 
@@ -387,7 +387,7 @@ def register_tools(mcp: FastMCP) -> None:  # noqa: C901
         client = get_cml_client_dep()
         try:
             if isinstance(topology, (dict, str)):
-                topology = lenient_construct(Topology, parse_json_arg(topology))
+                topology = lenient_construct(Topology, clear_empty_topology_line_ends(parse_json_arg(topology)))
             return await create_full_topology_from_obj(topology, client)
         except httpx2.HTTPStatusError as e:
             raise sanitize_http_error(e) from e

@@ -1,7 +1,7 @@
 # Copyright (c) 2025-2026  Cisco Systems, Inc.
 # All rights reserved.
 
-"""Annotation border_style wire conversion for MCP tools."""
+"""Annotation wire conversion for MCP tools: border_style values and empty line ends."""
 
 from __future__ import annotations
 
@@ -33,6 +33,19 @@ def border_style_from_api(value: str) -> str:
 def border_style_for_api(value: str) -> str:
     """Serialize MCP border_style to legacy CML REST API wire values."""
     return _CANONICAL_TO_LEGACY[_to_canonical(value)]
+
+
+def clear_empty_line_ends(annotation: dict) -> dict:
+    """Return the annotation with null for each empty line end: CML stores "" for "no arrowhead" when it imports a lab."""
+    return {k: None if k in ("line_start", "line_end") and v == "" else v for k, v in annotation.items()}
+
+
+def clear_empty_topology_line_ends(payload: dict) -> dict:
+    """Return the topology payload with null for each empty line end of its annotations."""
+    annotations = payload.get("annotations")
+    if not isinstance(annotations, list):
+        return payload
+    return {**payload, "annotations": [clear_empty_line_ends(a) if isinstance(a, dict) else a for a in annotations]}
 
 
 def _map_topology_border_styles(payload: dict, transform) -> dict:
