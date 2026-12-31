@@ -30,12 +30,14 @@ import copy
 import json
 from collections.abc import AsyncGenerator
 from pathlib import Path
+from typing import Any
 from unittest.mock import AsyncMock, Mock
 from uuid import uuid4
 
 import pytest
 import yaml
 from fastmcp.client import Client
+from fastmcp.client.client import CallToolResult
 from fastmcp.client.transports import FastMCPTransport
 from fastmcp.exceptions import ToolError
 from inline_snapshot import snapshot  # , outsource
@@ -47,10 +49,10 @@ from cml_mcp.cml.simple_webserver.schemas.annotations import (
     RectangleAnnotationResponse,
     TextAnnotationResponse,
 )
-from cml_mcp.cml.simple_webserver.schemas.common import DefinitionID, UUID4Type
+from cml_mcp.cml.simple_webserver.schemas.common import UUID4Type
 from cml_mcp.cml.simple_webserver.schemas.groups import GroupResponse
 from cml_mcp.cml.simple_webserver.schemas.image_definitions import ImageDefinition
-from cml_mcp.cml.simple_webserver.schemas.labs import Lab, LabTitle
+from cml_mcp.cml.simple_webserver.schemas.labs import Lab
 from cml_mcp.cml.simple_webserver.schemas.links import LinkResponse
 from cml_mcp.cml.simple_webserver.schemas.node_definitions import NodeDefinition
 from cml_mcp.cml.simple_webserver.schemas.nodes import Node
@@ -74,6 +76,12 @@ def _to_model(obj, cls):
     if dataclasses.is_dataclass(obj) and not isinstance(obj, type):
         return cls(**dataclasses.asdict(obj))
     return cls.model_validate(obj, from_attributes=True)
+
+
+def _structured(result: CallToolResult) -> dict[str, Any]:
+    """The structured content of a tool result, which must be present."""
+    assert result.structured_content is not None
+    return result.structured_content
 
 
 async def test_list_tools(main_mcp_client: Client[FastMCPTransport]):
@@ -119,7 +127,7 @@ async def test_user_mgmt(main_mcp_client: Client[FastMCPTransport]):
     assert isinstance(result.content, list)
     assert len(result.content) > 0
     assert isinstance(result.content[0], TextContent)
-    user_id = UUID4Type(result.content[0].text)
+    user_id = str(result.content[0].text)
     del_result = await main_mcp_client.call_tool(name="delete_cml_user", arguments={"user_id": user_id, "confirm": True})
     assert del_result.data is True
 
@@ -130,7 +138,7 @@ async def test_user_mgmt(main_mcp_client: Client[FastMCPTransport]):
     assert isinstance(result.content, list)
     assert len(result.content) > 0
     assert isinstance(result.content[0], TextContent)
-    user_id = UUID4Type(result.content[0].text)
+    user_id = str(result.content[0].text)
     del_result = await main_mcp_client.call_tool(name="delete_cml_user", arguments={"user_id": user_id, "confirm": True})
     assert del_result.data is True
 
@@ -148,6 +156,7 @@ async def test_get_cml_groups(main_mcp_client: Client[FastMCPTransport]):
 
     assert isinstance(result.data, list)
     assert len(result.data) > 0
+    group = None
     for group in result.data:
         if isinstance(group, dict):
             group = GroupResponse(**group)
@@ -156,6 +165,7 @@ async def test_get_cml_groups(main_mcp_client: Client[FastMCPTransport]):
         assert isinstance(group, GroupResponse)
 
     # clean-up
+    assert group is not None
     _ = await main_mcp_client.call_tool(name="delete_cml_group", arguments={"group_id": group.id, "confirm": True})
 
 
@@ -168,7 +178,7 @@ async def test_group_mgmt(main_mcp_client: Client[FastMCPTransport]):
     assert isinstance(result.content, list)
     assert len(result.content) > 0
     assert isinstance(result.content[0], TextContent)
-    group_id = UUID4Type(result.content[0].text)
+    group_id = str(result.content[0].text)
     del_result = await main_mcp_client.call_tool(name="delete_cml_group", arguments={"group_id": group_id, "confirm": True})
     assert del_result.data is True
 
@@ -179,7 +189,7 @@ async def test_group_mgmt(main_mcp_client: Client[FastMCPTransport]):
     assert isinstance(result.content, list)
     assert len(result.content) > 0
     assert isinstance(result.content[0], TextContent)
-    group_id = UUID4Type(result.content[0].text)
+    group_id = str(result.content[0].text)
     del_result = await main_mcp_client.call_tool(name="delete_cml_group", arguments={"group_id": group_id, "confirm": True})
     assert del_result.data is True
 
@@ -188,27 +198,21 @@ async def test_get_cml_information(main_mcp_client: Client[FastMCPTransport]):
     result = await main_mcp_client.call_tool(name="get_cml_information", arguments={})
     # outsource(result.structured_content, ".json")
 
-    if isinstance(result.structured_content, dict):
-        result.structured_content = SystemInformation(**result.structured_content)
-    assert isinstance(result.structured_content, SystemInformation)
+    SystemInformation(**_structured(result))  # raises if the response does not match the schema
 
 
 async def test_get_cml_status(main_mcp_client: Client[FastMCPTransport]):
     result = await main_mcp_client.call_tool(name="get_cml_status", arguments={})
     # outsource(result.structured_content, ".json")
 
-    if isinstance(result.structured_content, dict):
-        result.structured_content = SystemHealth(**result.structured_content)
-    assert isinstance(result.structured_content, SystemHealth)
+    SystemHealth(**_structured(result))  # raises if the response does not match the schema
 
 
 async def test_get_cml_statistics(main_mcp_client: Client[FastMCPTransport]):
     result = await main_mcp_client.call_tool(name="get_cml_statistics", arguments={})
     # outsource(result.structured_content, ".json")
 
-    if isinstance(result.structured_content, dict):
-        result.structured_content = SystemStats(**result.structured_content)
-    assert isinstance(result.structured_content, SystemStats)
+    SystemStats(**_structured(result))  # raises if the response does not match the schema
 
 
 async def test_get_cml_licensing_details(main_mcp_client: Client[FastMCPTransport]):
@@ -231,15 +235,11 @@ async def test_node_defs(main_mcp_client: Client[FastMCPTransport]):
         elif not isinstance(node_def, SuperSimplifiedNodeDefinitionResponse):
             node_def = SuperSimplifiedNodeDefinitionResponse.model_validate(node_def, from_attributes=True)
         assert isinstance(node_def, SuperSimplifiedNodeDefinitionResponse)
-        nd_result = await main_mcp_client.call_tool(
-            name="get_node_definition_detail", arguments={"definition_id": DefinitionID(node_def.id)}
-        )
+        nd_result = await main_mcp_client.call_tool(name="get_node_definition_detail", arguments={"definition_id": node_def.id})
         if i == 0:
             pass
             # outsource(nd_result.structured_content, ".json")
-        if isinstance(nd_result.structured_content, dict):
-            nd_result.structured_content = NodeDefinition(**nd_result.structured_content)
-        assert isinstance(nd_result.structured_content, NodeDefinition)
+        NodeDefinition(**_structured(nd_result))  # raises if the response does not match the schema
 
 
 @pytest.mark.mock_only
@@ -366,12 +366,10 @@ async def test_packet_capture_operations(main_mcp_client: Client[FastMCPTranspor
             "link_id": link_id,
         },
     )
-    if isinstance(pcap_status.structured_content, dict):
-        pcap_status.structured_content = PCAPStatusResponse(**pcap_status.structured_content)
-    assert isinstance(pcap_status.structured_content, PCAPStatusResponse)
-    assert pcap_status.structured_content.packetscaptured == snapshot(8)
-    assert pcap_status.structured_content.config.maxpackets == snapshot(100)
-    assert pcap_status.structured_content.config.bpfilter == snapshot("icmp")
+    pcap_status_model = PCAPStatusResponse(**_structured(pcap_status))
+    assert pcap_status_model.packetscaptured == snapshot(8)
+    assert pcap_status_model.config.maxpackets == snapshot(100)
+    assert pcap_status_model.config.bpfilter == snapshot("icmp")
 
     # Stop packet capture
     stop_result = await main_mcp_client.call_tool(
@@ -460,6 +458,7 @@ async def test_disconnect_cml_link_requires_started(main_mcp_client: Client[Fast
     )
 
     assert result.is_error is True
+    assert isinstance(result.content[0], TextContent)
     assert "must be started" in result.content[0].text
     assert calls == []
 
@@ -471,16 +470,14 @@ async def test_empty_lab_mgmt(main_mcp_client: Client[FastMCPTransport], created
     lab_result = await main_mcp_client.call_tool(name="get_cml_lab_by_title", arguments={"title": str(COMMON_TEST_LAB_TITLE)})
 
     # outsource(lab_result.structured_content, ".json")
-    if isinstance(lab_result.structured_content, dict):
-        lab_result.structured_content = Lab(**lab_result.structured_content)
-    assert isinstance(lab_result.structured_content, Lab)
-    assert lab_result.structured_content.id == lab_id
+    lab_result_model = Lab(**_structured(lab_result))
+    assert lab_result_model.id == lab_id
 
 
 @pytest.mark.live_only
 async def test_modify_cml_lab(main_mcp_client: Client[FastMCPTransport], created_lab: UUID4Type):
     lab_id = created_lab
-    new_title = LabTitle("MCP Modified Lab Title")
+    new_title = "MCP Modified Lab Title"
     mod_result = await main_mcp_client.call_tool(name="modify_cml_lab", arguments={"lab_id": lab_id, "title": str(new_title)})
 
     assert mod_result.data is True
@@ -496,7 +493,7 @@ async def test_full_cml_topology(main_mcp_client: Client[FastMCPTransport]):
     assert isinstance(result.content, list)
     assert len(result.content) > 0
     assert isinstance(result.content[0], TextContent)
-    lab_id = UUID4Type(result.content[0].text)
+    lab_id = str(result.content[0].text)
 
     # Clean up - delete the lab
     del_result = await main_mcp_client.call_tool(name="delete_cml_lab", arguments={"lab_id": lab_id, "confirm": True})
@@ -521,7 +518,7 @@ async def test_intf_management(main_mcp_client: Client[FastMCPTransport], create
     assert isinstance(node_result.content, list)
     assert len(node_result.content) > 0
     assert isinstance(node_result.content[0], TextContent)
-    node_id = UUID4Type(node_result.content[0].text)
+    node_id = str(node_result.content[0].text)
 
     iface_result = await main_mcp_client.call_tool(
         name="add_interface_to_node",
@@ -530,7 +527,7 @@ async def test_intf_management(main_mcp_client: Client[FastMCPTransport], create
     assert isinstance(iface_result.content, list)
     assert len(iface_result.content) > 0
     assert isinstance(iface_result.content[0], TextContent)
-    _ = UUID4Type(iface_result.content[0].text)
+    _ = str(iface_result.content[0].text)
 
     intf_result = await main_mcp_client.call_tool(
         name="get_interfaces_for_node",
@@ -567,7 +564,7 @@ async def test_add_annotation_to_cml_lab(main_mcp_client: Client[FastMCPTranspor
     assert isinstance(ellipse_result.content, list)
     assert len(ellipse_result.content) > 0
     assert isinstance(ellipse_result.content[0], TextContent)
-    _ = UUID4Type(ellipse_result.content[0].text)
+    _ = str(ellipse_result.content[0].text)
 
     line_result = await main_mcp_client.call_tool(
         name="add_line_annotation",
@@ -589,7 +586,7 @@ async def test_add_annotation_to_cml_lab(main_mcp_client: Client[FastMCPTranspor
     assert isinstance(line_result.content, list)
     assert len(line_result.content) > 0
     assert isinstance(line_result.content[0], TextContent)
-    _ = UUID4Type(line_result.content[0].text)
+    _ = str(line_result.content[0].text)
 
     rectangle_result = await main_mcp_client.call_tool(
         name="add_rectangle_annotation",
@@ -611,7 +608,7 @@ async def test_add_annotation_to_cml_lab(main_mcp_client: Client[FastMCPTranspor
     assert isinstance(rectangle_result.content, list)
     assert len(rectangle_result.content) > 0
     assert isinstance(rectangle_result.content[0], TextContent)
-    _ = UUID4Type(rectangle_result.content[0].text)
+    _ = str(rectangle_result.content[0].text)
 
     text_result = await main_mcp_client.call_tool(
         name="add_text_annotation",
@@ -636,11 +633,11 @@ async def test_add_annotation_to_cml_lab(main_mcp_client: Client[FastMCPTranspor
     assert isinstance(text_result.content, list)
     assert len(text_result.content) > 0
     assert isinstance(text_result.content[0], TextContent)
-    _ = UUID4Type(text_result.content[0].text)
+    _ = str(text_result.content[0].text)
     assert isinstance(text_result.content, list)
     assert len(text_result.content) > 0
     assert isinstance(text_result.content[0], TextContent)
-    _ = UUID4Type(text_result.content[0].text)
+    _ = str(text_result.content[0].text)
 
     # Retrieve all annotations for the lab
     ann_result = await main_mcp_client.call_tool(
@@ -661,6 +658,8 @@ async def test_add_annotation_to_cml_lab(main_mcp_client: Client[FastMCPTranspor
                 annotation = RectangleAnnotationResponse(**annotation)
             elif ann_type == "text":
                 annotation = TextAnnotationResponse(**annotation)
+            else:
+                pytest.fail(f"Unexpected annotation type {ann_type!r}")
             assert annotation.type in {"ellipse", "line", "rectangle", "text"}
 
 
@@ -722,7 +721,7 @@ async def test_mcp_accepts_canonical_border_style_alias(
     assert isinstance(add_result.content, list)
     assert len(add_result.content) > 0
     assert isinstance(add_result.content[0], TextContent)
-    annotation_id = UUID4Type(add_result.content[0].text)
+    annotation_id = str(add_result.content[0].text)
 
     list_result = await main_mcp_client.call_tool(
         name="get_annotations_for_cml_lab",
@@ -756,7 +755,7 @@ async def test_connect_two_nodes(main_mcp_client: Client[FastMCPTransport], crea
     assert isinstance(node1_result.content, list)
     assert len(node1_result.content) > 0
     assert isinstance(node1_result.content[0], TextContent)
-    node1_id = UUID4Type(node1_result.content[0].text)
+    node1_id = str(node1_result.content[0].text)
 
     node2_result = await main_mcp_client.call_tool(
         name="add_node_to_cml_lab",
@@ -772,7 +771,7 @@ async def test_connect_two_nodes(main_mcp_client: Client[FastMCPTransport], crea
     assert isinstance(node2_result.content, list)
     assert len(node2_result.content) > 0
     assert isinstance(node2_result.content[0], TextContent)
-    node2_id = UUID4Type(node2_result.content[0].text)
+    node2_id = str(node2_result.content[0].text)
 
     intf1_result = await main_mcp_client.call_tool(name="get_interfaces_for_node", arguments={"lab_id": lab_id, "node_id": node1_id})
     intf2_result = await main_mcp_client.call_tool(name="get_interfaces_for_node", arguments={"lab_id": lab_id, "node_id": node2_id})
@@ -793,7 +792,7 @@ async def test_connect_two_nodes(main_mcp_client: Client[FastMCPTransport], crea
     assert isinstance(link_result.content, list)
     assert len(link_result.content) > 0
     assert isinstance(link_result.content[0], TextContent)
-    _ = UUID4Type(link_result.content[0].text)
+    _ = str(link_result.content[0].text)
 
     link_result = await main_mcp_client.call_tool(
         name="get_all_links_for_lab",
@@ -851,10 +850,10 @@ async def test_connect_two_nodes(main_mcp_client: Client[FastMCPTransport], crea
         },
     )
     # outsource(pcap_status.structured_content, ".json")
-    if isinstance(pcap_status.structured_content, dict):
-        pcap_status.structured_content = PCAPStatusResponse(**pcap_status.structured_content)
-    assert isinstance(pcap_status.structured_content, PCAPStatusResponse)
-    assert pcap_status.structured_content.packetscaptured >= 5  # should be at least 5 packets from the ping
+    pcap_status_model = PCAPStatusResponse(**_structured(pcap_status))
+    assert (
+        pcap_status_model.packetscaptured is not None and pcap_status_model.packetscaptured >= 5
+    )  # should be at least 5 packets from the ping
 
     stop_result = await main_mcp_client.call_tool(
         name="stop_packet_capture",
@@ -950,10 +949,11 @@ async def test_system_information_does_not_expose_invalid_upstream_value(
 @pytest.mark.filterwarnings("error:Pydantic serializer warnings:UserWarning")
 async def test_get_nodes_for_cml_lab_mock(main_mcp_client: Client[FastMCPTransport], created_lab: UUID4Type):
     tool = next(tool for tool in await main_mcp_client.list_tools() if tool.name == "get_nodes_for_cml_lab")
+    assert tool.output_schema is not None
     assert tool.output_schema["properties"]["result"]["items"]["properties"]["label"]["type"] == "string"
 
     result = await main_mcp_client.call_tool(name=tool.name, arguments={"lab_id": created_lab})
-    nodes = result.structured_content["result"]
+    nodes = _structured(result)["result"]
     assert nodes[0]["label"] == "MCP Test Node 1"
     assert "pyats" not in nodes[0]
 
@@ -977,7 +977,7 @@ async def test_get_nodes_for_cml_lab(main_mcp_client: Client[FastMCPTransport], 
         assert isinstance(node_result.content, list)
         assert len(node_result.content) > 0
         assert isinstance(node_result.content[0], TextContent)
-        _ = UUID4Type(node_result.content[0].text)
+        _ = str(node_result.content[0].text)
 
     nodes_result = await main_mcp_client.call_tool(name="get_nodes_for_cml_lab", arguments={"lab_id": lab_id})
     # outsource(nodes_result.data, ".json")
@@ -1034,7 +1034,7 @@ async def test_clone_cml_lab(main_mcp_client: Client[FastMCPTransport], created_
     assert isinstance(clone_result.content, list)
     assert len(clone_result.content) > 0
     assert isinstance(clone_result.content[0], TextContent)
-    cloned_lab_id = UUID4Type(clone_result.content[0].text)
+    cloned_lab_id = str(clone_result.content[0].text)
     assert cloned_lab_id != source_lab_id
 
     # Clean up - delete clone lab
@@ -1089,7 +1089,7 @@ async def test_clone_cml_lab_live(main_mcp_client: Client[FastMCPTransport], cre
     assert isinstance(clone_result.content, list)
     assert len(clone_result.content) > 0
     assert isinstance(clone_result.content[0], TextContent)
-    cloned_lab_id = UUID4Type(clone_result.content[0].text)
+    cloned_lab_id = str(clone_result.content[0].text)
     assert cloned_lab_id != source_lab_id
 
     # Verify the cloned lab has the router node
@@ -1177,10 +1177,10 @@ async def test_list_cml_uploaded_image_files(main_mcp_client: Client[FastMCPTran
     assert result.structured_content == {"result": ["mcp-test-disk.qcow2"]}
 
 
-def _spy(monkeypatch, method: str) -> list[tuple[str, dict]]:
+def _spy(monkeypatch, method: str) -> list[tuple[str, Any]]:
     """Record the (endpoint, body) of every call to a mock client method, and still return the mock's response."""
     client = _mock_client()
-    calls: list[tuple[str, dict]] = []
+    calls: list[tuple[str, Any]] = []
     original = getattr(client, method)
 
     async def spy(endpoint, data=None, **kwargs):
@@ -1199,7 +1199,7 @@ async def test_write_cml_node_definition(main_mcp_client: Client[FastMCPTranspor
     assert len(calls) == 1
     assert calls[0][0] == "/node_definitions"
     assert calls[0][1]["id"] == "mcp-test-bogus"
-    node_def = NodeDefinition(**result.structured_content)
+    node_def = NodeDefinition(**_structured(result))
     assert node_def.id == "mcp-test-bogus"
     assert node_def.ui.label == "mcp-test-bogus"
 
@@ -1240,7 +1240,7 @@ async def test_create_cml_image_definition(main_mcp_client: Client[FastMCPTransp
             },
         )
     ]
-    image_def = ImageDefinition(**result.structured_content)
+    image_def = ImageDefinition(**_structured(result))
     assert image_def.disk_image == "mcp-test-boot.qcow2"
     assert image_def.disk_image_2 == "mcp-test-system.qcow2"
 
@@ -1326,16 +1326,16 @@ async def test_delete_definition_requires_confirm(
 
 async def test_definition_tool_annotations(main_mcp_client: Client[FastMCPTransport]):
     """Only deleting is destructive."""
-    tools = {tool.name: tool for tool in await main_mcp_client.list_tools()}
+    hints = {tool.name: tool.annotations.destructive_hint for tool in await main_mcp_client.list_tools() if tool.annotations}
     for kind in ("node", "image"):
-        assert tools[f"create_cml_{kind}_definition"].annotations.destructive_hint is False
-        assert tools[f"modify_cml_{kind}_definition"].annotations.destructive_hint is False
-        assert tools[f"delete_cml_{kind}_definition"].annotations.destructive_hint is True
+        assert hints[f"create_cml_{kind}_definition"] is False
+        assert hints[f"modify_cml_{kind}_definition"] is False
+        assert hints[f"delete_cml_{kind}_definition"] is True
 
 
 async def _node_definition_ids(client: Client[FastMCPTransport]) -> set[str]:
     result = await client.call_tool(name="get_cml_node_definitions", arguments={})
-    return {d["id"] for d in result.structured_content["result"]}
+    return {d["id"] for d in _structured(result)["result"]}
 
 
 @pytest.fixture
@@ -1352,7 +1352,7 @@ async def bogus_node_definition(main_mcp_client: Client[FastMCPTransport]) -> As
     body["id"] = definition_id
     created = await main_mcp_client.call_tool(name="create_cml_node_definition", arguments={"definition_yaml": yaml.safe_dump(body)})
     try:
-        yield created.structured_content
+        yield _structured(created)
     finally:
         # Don't look it up first: cleanup must still happen if listing fails.
         try:
@@ -1381,7 +1381,7 @@ async def test_create_and_delete_node_definition_live(main_mcp_client: Client[Fa
 async def test_modify_node_definition_live(main_mcp_client: Client[FastMCPTransport], bogus_node_definition: dict):
     """Change the RAM and label, and check on the server that nothing else changed."""
     detail_args = {"definition_id": bogus_node_definition["id"]}
-    before = (await main_mcp_client.call_tool(name="get_node_definition_detail", arguments=detail_args)).structured_content
+    before = _structured(await main_mcp_client.call_tool(name="get_node_definition_detail", arguments=detail_args))
     assert before["sim"]["linux_native"]["ram"] == 512
 
     changed = copy.deepcopy(before)
@@ -1389,5 +1389,5 @@ async def test_modify_node_definition_live(main_mcp_client: Client[FastMCPTransp
     changed["ui"]["label"] = "mcp-test-bogus-changed"
     await main_mcp_client.call_tool(name="modify_cml_node_definition", arguments={"definition_yaml": yaml.safe_dump(changed)})
 
-    after = (await main_mcp_client.call_tool(name="get_node_definition_detail", arguments=detail_args)).structured_content
+    after = _structured(await main_mcp_client.call_tool(name="get_node_definition_detail", arguments=detail_args))
     assert after == changed

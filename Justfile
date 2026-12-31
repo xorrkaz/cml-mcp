@@ -19,6 +19,7 @@ check:
     uv run black --check src/ tests/
     uv run isort --check-only src/ tests/
     uv run flake8 src/ tests/
+    uv run pyright
 
 # Run pre-commit hooks (default: all files; omit args on commit for staged-only)
 [group('qa')]

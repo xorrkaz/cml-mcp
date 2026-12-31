@@ -31,11 +31,13 @@ import logging
 import os
 import re
 import socket
+from typing import Annotated
 
 import httpx2
 from fastmcp import Context, FastMCP
 from fastmcp.exceptions import ToolError
 from fastmcp.telemetry import get_tracer
+from pydantic import Field
 from virl2_client.models.cl_pyats import ClPyats, PyatsNotInstalled
 
 from cml_mcp.cml.simple_webserver.schemas.common import UUID4Type
@@ -50,12 +52,16 @@ logger = logging.getLogger("cml-mcp.tools.cli")
 
 CONSOLE_SERVER_CONNECT_TIMEOUT = 5  # seconds
 
+Console = Annotated[int, Field(description="Serial console index. 0 is the main console; some Docker-based nodes have a second one at 1.")]
+
 
 def _check_console_server_reachable(pylab: ClPyats) -> None:
     """
     Fail fast when PyATS cannot reach the controller's console server (typically a NAT or firewall that
     only forwards the HTTPS port). Without this PyATS keeps retrying for about five minutes.
     """
+    if pylab._testbed is None:
+        return
     try:
         conn = pylab._testbed.devices["terminal_server"].connections.cli
         host, port = str(conn.ip), int(conn.port or 22)
@@ -95,12 +101,14 @@ def _run_cli_command_sync(
             lab = client.vclient.join_existing_lab(str(lab_id))  # Join the existing lab using the provided lab ID
             try:
                 pylab = ClPyats(lab)  # Create a ClPyats object for interacting with the lab
-                pylab.sync_testbed(client.vclient.username, client.vclient.password)  # Sync the testbed with CML credentials
+                # Sync the testbed with CML credentials. _run_cli only gets here when there is a username and password.
+                pylab.sync_testbed(client.vclient.username, client.vclient.password)  # pyright: ignore[reportArgumentType]
                 _check_console_server_reachable(pylab)
 
                 # Set the credentials for all devices other than the Terminal Server
                 # For HTTP transport: use contextvars (request-scoped, prevents race conditions)
                 # For stdio transport: fall back to environment variables
+                assert pylab._testbed is not None  # Set by sync_testbed()
                 for device in pylab._testbed.devices.values():
                     if device.name != "terminal_server":
                         device.credentials.default.username = _pyats_username.get() or os.getenv("PYATS_USERNAME", "cisco")
@@ -221,7 +229,7 @@ def register_tools(mcp: FastMCP) -> None:
     async def get_console_log(
         lab_id: UUID4Type,
         node_id: UUID4Type,
-        console: int = 0,
+        console: Console = 0,
     ) -> list[ConsoleLogOutput]:
         """
         Get the console output history for a node by lab and node UUID. The node must be started.
@@ -264,9 +272,9 @@ def register_tools(mcp: FastMCP) -> None:
     async def send_cli_command(
         lab_id: UUID4Type,
         label: NodeLabel,  # pyright: ignore[reportInvalidTypeForm]
-        commands: str,
+        commands: Annotated[str, Field(description="Exec-mode commands, one per line.")],
         ctx: Context,
-        console: int = 0,
+        console: Console = 0,
     ) -> str:
         """
         Send exec/operational-mode CLI commands to a running node via PyATS/Unicon, or the
@@ -296,9 +304,9 @@ def register_tools(mcp: FastMCP) -> None:
     async def send_cli_config_command(
         lab_id: UUID4Type,
         label: NodeLabel,  # pyright: ignore[reportInvalidTypeForm]
-        commands: str,
+        commands: Annotated[str, Field(description="Configuration-mode commands, one per line, without 'configure terminal' or 'end'.")],
         ctx: Context,
-        console: int = 0,
+        console: Console = 0,
     ) -> str:
         """
         Send configuration-mode CLI commands to a running node via PyATS/Unicon. Identify the

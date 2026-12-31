@@ -43,6 +43,7 @@ from cml_mcp.cml_client import CMLClient
 from cml_mcp.tools.dependencies import get_cml_client_dep
 from cml_mcp.tools.errors import sanitize_http_error, sanitize_response_validation_error
 from cml_mcp.tools.model_helpers import build_payload, field_from
+from cml_mcp.tools.params import Confirm
 from cml_mcp.types import SuperSimplifiedNodeDefinitionResponse
 
 logger = logging.getLogger("cml-mcp.tools.node_definitions")
@@ -60,7 +61,7 @@ async def get_node_def_details(definition_id: DefinitionID, client: CMLClient) -
     """
     node_definition = await client.get(f"/node_definitions/{definition_id}", params={"json": True})
     # See DEVELOPMENT.md "Object-typed return values" for why this is a dict, not a model instance.
-    return NodeDefinition(**node_definition).model_dump(exclude_unset=True)
+    return NodeDefinition(**node_definition).model_dump(exclude_unset=True)  # pyright: ignore[reportReturnType]
 
 
 def _parse_node_definition_yaml(definition_yaml: str) -> dict:
@@ -103,7 +104,9 @@ def register_tools(mcp: FastMCP) -> None:  # noqa: C901
         try:
             node_definitions = await client.get("/simplified_node_definitions")
             # See DEVELOPMENT.md "Object-typed return values" for why this is a dict, not a model instance.
-            return [SuperSimplifiedNodeDefinitionResponse(**nd).model_dump(exclude_unset=True) for nd in node_definitions]
+            return [
+                SuperSimplifiedNodeDefinitionResponse(**nd).model_dump(exclude_unset=True) for nd in node_definitions
+            ]  # pyright: ignore[reportReturnType]
         except httpx2.HTTPStatusError as e:
             raise sanitize_http_error(e) from e
         except ValidationError as e:
@@ -206,7 +209,7 @@ def register_tools(mcp: FastMCP) -> None:  # noqa: C901
                 raise ValueError("Only CML admin users can create node definitions.")
             resp = await client.post("/node_definitions", data=body)
             # See DEVELOPMENT.md "Object-typed return values" for why this is a dict, not a model instance.
-            return NodeDefinition(**resp).model_dump(exclude_unset=True)
+            return NodeDefinition(**resp).model_dump(exclude_unset=True)  # pyright: ignore[reportReturnType]
         except httpx2.HTTPStatusError as e:
             raise sanitize_http_error(e) from e
         except ValidationError as e:
@@ -247,7 +250,7 @@ def register_tools(mcp: FastMCP) -> None:  # noqa: C901
                 raise ValueError("Only CML admin users can modify node definitions.")
             resp = await client.put("/node_definitions", data=body)
             # See DEVELOPMENT.md "Object-typed return values" for why this is a dict, not a model instance.
-            return NodeDefinition(**resp).model_dump(exclude_unset=True)
+            return NodeDefinition(**resp).model_dump(exclude_unset=True)  # pyright: ignore[reportReturnType]
         except httpx2.HTTPStatusError as e:
             raise sanitize_http_error(e) from e
         except ValidationError as e:
@@ -265,7 +268,7 @@ def register_tools(mcp: FastMCP) -> None:  # noqa: C901
     )
     async def delete_cml_node_definition(
         definition_id: DefinitionID,  # pyright: ignore[reportInvalidTypeForm]
-        confirm: bool = False,
+        confirm: Confirm = False,
     ) -> bool:
         """
         Delete a node definition by id. Admin only.
@@ -309,19 +312,23 @@ def register_tools(mcp: FastMCP) -> None:  # noqa: C901
     async def create_cml_image_definition(
         image_id: Annotated[DefinitionID, field_from(ImageDefinition, "id")],  # pyright: ignore[reportInvalidTypeForm]
         node_definition_id: Annotated[
-            DefinitionID, field_from(ImageDefinition, "node_definition_id")
-        ],  # pyright: ignore[reportInvalidTypeForm]
+            DefinitionID,  # pyright: ignore[reportInvalidTypeForm]
+            field_from(ImageDefinition, "node_definition_id"),
+        ],
         label: Annotated[str, field_from(ImageDefinition, "label")],
         disk_image: Annotated[FilePath, field_from(ImageDefinition, "disk_image")],  # pyright: ignore[reportInvalidTypeForm]
         disk_image_2: Annotated[
-            FilePath | None, field_from(ImageDefinition, "disk_image_2")
-        ] = None,  # pyright: ignore[reportInvalidTypeForm]
+            FilePath | None,  # pyright: ignore[reportInvalidTypeForm]
+            field_from(ImageDefinition, "disk_image_2"),
+        ] = None,
         disk_image_3: Annotated[
-            FilePath | None, field_from(ImageDefinition, "disk_image_3")
-        ] = None,  # pyright: ignore[reportInvalidTypeForm]
+            FilePath | None,  # pyright: ignore[reportInvalidTypeForm]
+            field_from(ImageDefinition, "disk_image_3"),
+        ] = None,
         disk_image_4: Annotated[
-            FilePath | None, field_from(ImageDefinition, "disk_image_4")
-        ] = None,  # pyright: ignore[reportInvalidTypeForm]
+            FilePath | None,  # pyright: ignore[reportInvalidTypeForm]
+            field_from(ImageDefinition, "disk_image_4"),
+        ] = None,
         description: Annotated[str, field_from(ImageDefinition, "description")] = "",
         docker_tag: Annotated[str | None, field_from(ImageDefinition, "docker_tag")] = None,
         sha256: Annotated[str | None, field_from(ImageDefinition, "sha256")] = None,
@@ -368,7 +375,7 @@ def register_tools(mcp: FastMCP) -> None:  # noqa: C901
             )
             resp = await client.post("/image_definitions", data=payload)
             # See DEVELOPMENT.md "Object-typed return values" for why this is a dict, not a model instance.
-            return ImageDefinition(**resp).model_dump(exclude_unset=True)
+            return ImageDefinition(**resp).model_dump(exclude_unset=True)  # pyright: ignore[reportReturnType]
         except httpx2.HTTPStatusError as e:
             raise sanitize_http_error(e) from e
         except ValidationError as e:
@@ -394,8 +401,9 @@ def register_tools(mcp: FastMCP) -> None:  # noqa: C901
     async def modify_cml_image_definition(
         image_id: Annotated[DefinitionID, field_from(ImageDefinition, "id")],  # pyright: ignore[reportInvalidTypeForm]
         node_definition_id: Annotated[
-            DefinitionID | None, field_from(ImageDefinition, "node_definition_id")
-        ] = None,  # pyright: ignore[reportInvalidTypeForm]
+            DefinitionID | None,  # pyright: ignore[reportInvalidTypeForm]
+            field_from(ImageDefinition, "node_definition_id"),
+        ] = None,
         label: Annotated[str | None, field_from(ImageDefinition, "label")] = None,
         description: Annotated[str | None, field_from(ImageDefinition, "description")] = None,
         docker_tag: Annotated[str | None, field_from(ImageDefinition, "docker_tag")] = None,
@@ -447,7 +455,7 @@ def register_tools(mcp: FastMCP) -> None:  # noqa: C901
             current = await client.get(f"/image_definitions/{quote(image_id, safe='')}", params={"json": True})
             resp = await client.put("/image_definitions", data=current | changes)
             # See DEVELOPMENT.md "Object-typed return values" for why this is a dict, not a model instance.
-            return ImageDefinition(**resp).model_dump(exclude_unset=True)
+            return ImageDefinition(**resp).model_dump(exclude_unset=True)  # pyright: ignore[reportReturnType]
         except httpx2.HTTPStatusError as e:
             raise sanitize_http_error(e) from e
         except ValidationError as e:
@@ -465,7 +473,7 @@ def register_tools(mcp: FastMCP) -> None:  # noqa: C901
     )
     async def delete_cml_image_definition(
         image_id: DefinitionID,  # pyright: ignore[reportInvalidTypeForm]
-        confirm: bool = False,
+        confirm: Confirm = False,
     ) -> bool:
         """
         Delete an image definition by id. Admin only.

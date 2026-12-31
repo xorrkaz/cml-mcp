@@ -64,7 +64,7 @@ def register_tools(mcp: FastMCP) -> None:
         try:
             info = await client.get("/system_information")
             # See DEVELOPMENT.md "Object-typed return values" for why this is a dict, not a model instance.
-            return SystemInformation(**info).model_dump(exclude_unset=True)
+            return SystemInformation(**info).model_dump(exclude_unset=True)  # pyright: ignore[reportReturnType]
         except httpx2.HTTPStatusError as e:
             raise sanitize_http_error(e) from e
         except ValidationError as e:
@@ -92,7 +92,7 @@ def register_tools(mcp: FastMCP) -> None:
         try:
             status = await client.get("/system_health")
             # See DEVELOPMENT.md "Object-typed return values" for why this is a dict, not a model instance.
-            return SystemHealth(**status).model_dump(exclude_unset=True)
+            return SystemHealth(**status).model_dump(exclude_unset=True)  # pyright: ignore[reportReturnType]
         except httpx2.HTTPStatusError as e:
             raise sanitize_http_error(e) from e
         except ValidationError as e:
@@ -121,7 +121,7 @@ def register_tools(mcp: FastMCP) -> None:
         try:
             stats = await client.get("/system_stats")
             # See DEVELOPMENT.md "Object-typed return values" for why this is a dict, not a model instance.
-            return SystemStats(**stats).model_dump(exclude_unset=True)
+            return SystemStats(**stats).model_dump(exclude_unset=True)  # pyright: ignore[reportReturnType]
         except httpx2.HTTPStatusError as e:
             raise sanitize_http_error(e) from e
         except ValidationError as e:

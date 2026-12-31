@@ -29,6 +29,7 @@ This module initializes the FastMCP server and registers all tools from modular 
 
 import logging
 import os
+from importlib.metadata import PackageNotFoundError, version
 
 from starlette.middleware import Middleware as ASGIMiddleware
 
@@ -116,7 +117,7 @@ if os.getenv("ENABLE_OTEL", "false").lower() == "true" and os.getenv("OTEL_EXPOR
             from opentelemetry.sdk.logs.export import BatchLogRecordProcessor
         except ImportError:  # older SDKs ship the handler themselves
             from opentelemetry.exporter.otlp.proto.grpc._log_exporter import OTLPLogExporter
-            from opentelemetry.sdk._logs import LoggerProvider, LoggingHandler
+            from opentelemetry.sdk._logs import LoggerProvider, LoggingHandler  # pyright: ignore[reportAttributeAccessIssue]
             from opentelemetry.sdk._logs.export import BatchLogRecordProcessor
 
         log_provider = LoggerProvider()
@@ -132,9 +133,33 @@ if os.getenv("ENABLE_OTEL", "false").lower() == "true" and os.getenv("OTEL_EXPOR
 
 from fastmcp import FastMCP  # noqa: E402  # OTel must be configured before importing FastMCP
 
+try:
+    server_version = version("cml-mcp")
+except PackageNotFoundError:  # Running from a source tree that was never installed
+    server_version = "unknown"
+
+# Sent to clients at initialization. Written for the LLM: only cross-tool facts that no single tool description covers.
+SERVER_INSTRUCTIONS = """\
+Build and operate Cisco Modeling Labs (CML) network labs.
+
+- Labs, nodes, interfaces and links are identified by UUID. Find a lab with get_cml_labs or get_cml_lab_by_title, then its \
+nodes with get_nodes_for_cml_lab. Never guess a UUID.
+- send_cli_command and send_cli_config_command are the exception: they take the node label (e.g. "R1"), not the node UUID.
+- To build a lab step by step: create_empty_lab, add_node_to_cml_lab, then connect_two_nodes with interface UUIDs from \
+get_interfaces_for_node. To create a whole lab at once, use create_full_lab_topology. Valid node types come from \
+get_cml_node_definitions.
+- Nodes must be started and fully booted before they accept CLI commands. Set a startup configuration with configure_cml_node \
+before the first boot.
+- Tools that wipe or delete need confirm=true. Tell the user what will be lost and get their explicit approval first.
+- Credentials are configured outside the conversation. Never ask the user for a password or token; if authentication fails, \
+tell them to update their MCP client configuration.
+"""
+
 # Initialize FastMCP server
 server_mcp = FastMCP(
     name="Cisco Modeling Labs CML",
+    version=server_version,
+    instructions=SERVER_INSTRUCTIONS,
     website_url="https://www.cisco.com/go/cml",
     # icons=[Icon(src="https://www.marcuscom.com/cml-mcp/img/cml_icon.png", mimeType="image/png", sizes=["any"])],
 )

@@ -19,9 +19,8 @@ from fastmcp.client.transports import FastMCPTransport
 from mcp.types import TextContent
 
 from cml_mcp.cml.simple_webserver.schemas.common import UUID4Type
-from cml_mcp.cml.simple_webserver.schemas.labs import LabTitle
 
-COMMON_TEST_LAB_TITLE = LabTitle("MCP Test Lab")
+COMMON_TEST_LAB_TITLE = "MCP Test Lab"
 
 # Determine if we should use mocks
 USE_MOCKS = os.getenv("USE_MOCKS", "true").lower() == "true"
@@ -402,7 +401,7 @@ async def created_lab(main_mcp_client: Client[FastMCPTransport]) -> AsyncGenerat
     assert len(result.content) > 0
     assert isinstance(result.content[0], TextContent)
 
-    lab_id = UUID4Type(result.content[0].text)
+    lab_id = str(result.content[0].text)
 
     yield lab_id
 

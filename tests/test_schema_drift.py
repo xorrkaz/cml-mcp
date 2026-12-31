@@ -188,7 +188,7 @@ async def test_constraint_coverage(main_mcp_client: Client[FastMCPTransport]):
             # for a standalone field carrying these constraints.
             try:
                 src_schema = TypeAdapter(
-                    Annotated[field_info.annotation, field_info]  # pyright: ignore[reportInvalidTypeForm]
+                    Annotated[field_info.annotation, field_info]  # pyright: ignore[reportInvalidTypeForm, reportArgumentType]
                 ).json_schema()
             except Exception:
                 continue  # unhandleable type (e.g. forward ref); skip gracefully
@@ -269,7 +269,8 @@ async def test_optional_fields_accept_none(main_mcp_client: Client[FastMCPTransp
 
             fi = field_from(source_model, field_name)
             try:
-                TypeAdapter(Annotated[field_info.annotation | None, fi]).validate_python(None)  # pyright: ignore[reportInvalidTypeForm]
+                optional = Annotated[field_info.annotation | None, fi]  # pyright: ignore[reportInvalidTypeForm, reportOptionalOperand]
+                TypeAdapter(optional).validate_python(None)  # pyright: ignore[reportArgumentType]
             except Exception as exc:  # noqa: BLE001 - we want to report any failure, not just ValidationError
                 failures.append(f"Tool '{tool_name}' / param '{field_name}' rejected None: {exc}")
 

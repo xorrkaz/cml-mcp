@@ -32,7 +32,7 @@ from typing import Annotated, Literal
 import httpx2
 from fastmcp import FastMCP
 from fastmcp.exceptions import ToolError
-from pydantic import BaseModel, SerializeAsAny, ValidationError
+from pydantic import BaseModel, Field, SerializeAsAny, ValidationError
 
 from cml_mcp.border_style import (
     BorderStyleLiteral,
@@ -54,6 +54,7 @@ from cml_mcp.cml.simple_webserver.schemas.common import AnnotationColor, UUID4Ty
 from cml_mcp.tools.dependencies import get_cml_client_dep
 from cml_mcp.tools.errors import sanitize_http_error, sanitize_response_validation_error
 from cml_mcp.tools.model_helpers import build_payload, field_from
+from cml_mcp.tools.params import Confirm
 
 logger = logging.getLogger("cml-mcp.tools.annotations")
 
@@ -146,12 +147,18 @@ def register_tools(mcp: FastMCP) -> None:
         text_unit: Annotated[Literal["pt", "px", "em"], field_from(TextAnnotation, "text_unit")],
         text_bold: Annotated[bool, field_from(TextAnnotation, "text_bold")],
         text_italic: Annotated[bool, field_from(TextAnnotation, "text_italic")],
-        border_color: AnnotationColor,  # pyright: ignore[reportInvalidTypeForm]
+        border_color: Annotated[
+            AnnotationColor,  # pyright: ignore[reportInvalidTypeForm]
+            Field(description="Border color: a CSS color name, #RRGGBB or rgba(r, g, b, a)."),
+        ],
         border_style: Annotated[
             BorderStyleLiteral,
             field_from(TextAnnotation, "border_style"),
         ],
-        color: AnnotationColor,  # pyright: ignore[reportInvalidTypeForm]
+        color: Annotated[
+            AnnotationColor,  # pyright: ignore[reportInvalidTypeForm]
+            Field(description="Main color of the annotation: a CSS color name, #RRGGBB or rgba(r, g, b, a)."),
+        ],
         thickness: Annotated[int, field_from(TextAnnotation, "thickness")],
         z_index: Annotated[int, field_from(TextAnnotation, "z_index")],
         rotation: Annotated[int, field_from(TextAnnotation, "rotation")],
@@ -191,7 +198,7 @@ def register_tools(mcp: FastMCP) -> None:
                 rotation=rotation,
             )
             resp = await client.post(f"/labs/{lab_id}/annotations", data=_wire_border_style(payload))
-            return UUID4Type(resp["id"])
+            return str(resp["id"])
         except httpx2.HTTPStatusError as e:
             raise sanitize_http_error(e) from e
         except Exception as e:
@@ -214,12 +221,18 @@ def register_tools(mcp: FastMCP) -> None:
         y1: CoordinateFloat,
         x2: CoordinateFloat,
         y2: CoordinateFloat,
-        border_color: AnnotationColor,  # pyright: ignore[reportInvalidTypeForm]
+        border_color: Annotated[
+            AnnotationColor,  # pyright: ignore[reportInvalidTypeForm]
+            Field(description="Border color: a CSS color name, #RRGGBB or rgba(r, g, b, a)."),
+        ],
         border_style: Annotated[
             BorderStyleLiteral,
             field_from(RectangleAnnotation, "border_style"),
         ],
-        color: AnnotationColor,  # pyright: ignore[reportInvalidTypeForm]
+        color: Annotated[
+            AnnotationColor,  # pyright: ignore[reportInvalidTypeForm]
+            Field(description="Main color of the annotation: a CSS color name, #RRGGBB or rgba(r, g, b, a)."),
+        ],
         thickness: Annotated[int, field_from(RectangleAnnotation, "thickness")],
         z_index: Annotated[int, field_from(RectangleAnnotation, "z_index")],
         rotation: Annotated[int, field_from(RectangleAnnotation, "rotation")],
@@ -257,7 +270,7 @@ def register_tools(mcp: FastMCP) -> None:
                 border_radius=border_radius,
             )
             resp = await client.post(f"/labs/{lab_id}/annotations", data=_wire_border_style(payload))
-            return UUID4Type(resp["id"])
+            return str(resp["id"])
         except httpx2.HTTPStatusError as e:
             raise sanitize_http_error(e) from e
         except Exception as e:
@@ -280,12 +293,18 @@ def register_tools(mcp: FastMCP) -> None:
         y1: CoordinateFloat,
         x2: CoordinateFloat,
         y2: CoordinateFloat,
-        border_color: AnnotationColor,  # pyright: ignore[reportInvalidTypeForm]
+        border_color: Annotated[
+            AnnotationColor,  # pyright: ignore[reportInvalidTypeForm]
+            Field(description="Border color: a CSS color name, #RRGGBB or rgba(r, g, b, a)."),
+        ],
         border_style: Annotated[
             BorderStyleLiteral,
             field_from(EllipseAnnotation, "border_style"),
         ],
-        color: AnnotationColor,  # pyright: ignore[reportInvalidTypeForm]
+        color: Annotated[
+            AnnotationColor,  # pyright: ignore[reportInvalidTypeForm]
+            Field(description="Main color of the annotation: a CSS color name, #RRGGBB or rgba(r, g, b, a)."),
+        ],
         thickness: Annotated[int, field_from(EllipseAnnotation, "thickness")],
         z_index: Annotated[int, field_from(EllipseAnnotation, "z_index")],
         rotation: Annotated[int, field_from(EllipseAnnotation, "rotation")],
@@ -321,7 +340,7 @@ def register_tools(mcp: FastMCP) -> None:
                 rotation=rotation,
             )
             resp = await client.post(f"/labs/{lab_id}/annotations", data=_wire_border_style(payload))
-            return UUID4Type(resp["id"])
+            return str(resp["id"])
         except httpx2.HTTPStatusError as e:
             raise sanitize_http_error(e) from e
         except Exception as e:
@@ -344,12 +363,18 @@ def register_tools(mcp: FastMCP) -> None:
         y1: CoordinateFloat,
         x2: CoordinateFloat,
         y2: CoordinateFloat,
-        border_color: AnnotationColor,  # pyright: ignore[reportInvalidTypeForm]
+        border_color: Annotated[
+            AnnotationColor,  # pyright: ignore[reportInvalidTypeForm]
+            Field(description="Border color: a CSS color name, #RRGGBB or rgba(r, g, b, a)."),
+        ],
         border_style: Annotated[
             BorderStyleLiteral,
             field_from(LineAnnotation, "border_style"),
         ],
-        color: AnnotationColor,  # pyright: ignore[reportInvalidTypeForm]
+        color: Annotated[
+            AnnotationColor,  # pyright: ignore[reportInvalidTypeForm]
+            Field(description="Main color of the annotation: a CSS color name, #RRGGBB or rgba(r, g, b, a)."),
+        ],
         thickness: Annotated[int, field_from(LineAnnotation, "thickness")],
         z_index: Annotated[int, field_from(LineAnnotation, "z_index")],
         line_start: Annotated[Literal["arrow", "square", "circle"] | None, field_from(LineAnnotation, "line_start")],
@@ -389,7 +414,7 @@ def register_tools(mcp: FastMCP) -> None:
             payload["line_start"] = line_start
             payload["line_end"] = line_end
             resp = await client.post(f"/labs/{lab_id}/annotations", data=_wire_border_style(payload))
-            return UUID4Type(resp["id"])
+            return str(resp["id"])
         except httpx2.HTTPStatusError as e:
             raise sanitize_http_error(e) from e
         except Exception as e:
@@ -406,7 +431,7 @@ def register_tools(mcp: FastMCP) -> None:
     async def delete_annotation_from_lab(
         lab_id: UUID4Type,
         annotation_id: UUID4Type,
-        confirm: bool = False,
+        confirm: Confirm = False,
     ) -> bool:
         """
         Delete a single annotation by lab and annotation UUID.

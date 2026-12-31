@@ -145,7 +145,7 @@ def register_tools(mcp: FastMCP) -> None:
         try:
             status = await client.get(f"/labs/{lab_id}/links/{link_id}/capture/status")
             # See DEVELOPMENT.md "Object-typed return values" for why this is a dict, not a model instance.
-            return PCAPStatusResponse(**status).model_dump(exclude_unset=True)
+            return PCAPStatusResponse(**status).model_dump(exclude_unset=True)  # pyright: ignore[reportReturnType]
         except httpx2.HTTPStatusError as e:
             raise sanitize_http_error(e) from e
         except ValidationError as e:
@@ -172,7 +172,7 @@ def register_tools(mcp: FastMCP) -> None:
             key = await get_capture_key(lab_id, link_id, client)
             packets = await client.get(f"/pcap/{key}/packets")
             # See DEVELOPMENT.md "Object-typed return values" for why this is a dict, not a model instance.
-            return [PCAPItem(**packet).model_dump(exclude_unset=True) for packet in packets]
+            return [PCAPItem(**packet).model_dump(exclude_unset=True) for packet in packets]  # pyright: ignore[reportReturnType]
         except httpx2.HTTPStatusError as e:
             raise sanitize_http_error(e) from e
         except ValidationError as e:

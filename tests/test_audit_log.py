@@ -3,6 +3,7 @@
 
 import logging
 from types import SimpleNamespace
+from typing import Any, cast
 
 import cml_mcp.tools.dependencies as deps
 from cml_mcp.tools.cache import redact_key
@@ -31,7 +32,7 @@ async def _run(monkeypatch, caplog, *, enabled=True, client=True, call_next_rais
     monkeypatch.setattr(CustomHttpRequestMiddleware, "check_tool_enabled", check)
     caplog.set_level(logging.INFO, logger="cml-mcp.audit")
     try:
-        await CustomHttpRequestMiddleware().on_call_tool(_context(name, args), call_next)
+        await CustomHttpRequestMiddleware().on_call_tool(cast(Any, _context(name, args)), cast(Any, call_next))
     except Exception:
         pass
     return [r.message for r in caplog.records if r.message.startswith("AUDIT")]
@@ -69,7 +70,7 @@ def test_request_id_filter_injects_current_id():
     try:
         record = logging.LogRecord("x", logging.INFO, __file__, 1, "msg", None, None)
         assert deps.RequestIdLogFilter().filter(record) is True
-        assert record.request_id == "abc123"
+        assert getattr(record, "request_id") == "abc123"
     finally:
         deps._request_id.reset(token)
 
@@ -168,6 +169,8 @@ def test_tool_call_counter_uses_only_low_cardinality_labels(monkeypatch):
         audit_mod.audit("denied", tool="made_up_by_client", resource="lab-2", reason="acl", known_tool=False)
     finally:
         deps._request_user_hash.reset(token)
-    points = reader.get_metrics_data().resource_metrics[0].scope_metrics[0].metrics[0].data.data_points
-    labels = sorted(tuple(sorted(p.attributes.items())) for p in points)
+    metrics_data = reader.get_metrics_data()
+    assert metrics_data is not None
+    points = metrics_data.resource_metrics[0].scope_metrics[0].metrics[0].data.data_points
+    labels = sorted(tuple(sorted((p.attributes or {}).items())) for p in points)
     assert labels == [(("outcome", "denied"), ("tool", "unknown")), (("outcome", "success"), ("tool", "get_cml_labs"))]

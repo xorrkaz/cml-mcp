@@ -1,10 +1,13 @@
 # Copyright (c) 2025-2026  Cisco Systems, Inc.
 # All rights reserved.
 
+from typing import cast
+
 import pytest
 from fastmcp.exceptions import McpError
 from pydantic import AnyHttpUrl, TypeAdapter
 
+from cml_mcp.cml_client import CMLClient
 from cml_mcp.tools.middleware import CustomHttpRequestMiddleware
 
 _url_adapter = TypeAdapter(AnyHttpUrl)
@@ -77,7 +80,7 @@ class TestValidateUrlAllowList:
 
 
 class _FakeClient:
-    def __init__(self, username: str) -> None:
+    def __init__(self, username: str | None) -> None:
         self.username = username
 
 
@@ -102,14 +105,14 @@ class TestAclFailClosed:
 
         mw.acl_data.clear()
         mw.acl_load_failed = True
-        assert await CustomHttpRequestMiddleware.check_tool_enabled("get_cml_labs", _FakeClient("alice")) is False
+        assert await CustomHttpRequestMiddleware.check_tool_enabled("get_cml_labs", cast(CMLClient, _FakeClient("alice"))) is False
 
     async def test_no_acl_configured_allows_all_tools(self):
         import cml_mcp.tools.middleware as mw
 
         mw.acl_data.clear()
         mw.acl_load_failed = False
-        assert await CustomHttpRequestMiddleware.check_tool_enabled("get_cml_labs", _FakeClient("alice")) is True
+        assert await CustomHttpRequestMiddleware.check_tool_enabled("get_cml_labs", cast(CMLClient, _FakeClient("alice"))) is True
 
     async def test_unknown_username_is_denied_when_per_user_rules_exist(self):
         import cml_mcp.tools.middleware as mw
@@ -117,8 +120,8 @@ class TestAclFailClosed:
         mw.acl_load_failed = False
         mw.acl_data.clear()
         mw.acl_data.update({"default_enabled": True, "users": {"alice": {"enabled_tools": None, "disabled_tools": ["delete_cml_lab"]}}})
-        assert await CustomHttpRequestMiddleware.check_tool_enabled("delete_cml_lab", _FakeClient(None)) is False
-        assert await CustomHttpRequestMiddleware.check_tool_enabled("delete_cml_lab", _FakeClient("bob")) is True
+        assert await CustomHttpRequestMiddleware.check_tool_enabled("delete_cml_lab", cast(CMLClient, _FakeClient(None))) is False
+        assert await CustomHttpRequestMiddleware.check_tool_enabled("delete_cml_lab", cast(CMLClient, _FakeClient("bob"))) is True
 
 
 class TestLoadAclDataFailClosed:

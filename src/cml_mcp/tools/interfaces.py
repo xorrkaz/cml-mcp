@@ -27,11 +27,12 @@ Interface management tools for CML MCP server.
 """
 
 import logging
+from typing import Annotated
 
 import httpx2
 from fastmcp import FastMCP
 from fastmcp.exceptions import ToolError
-from pydantic import SerializeAsAny, ValidationError
+from pydantic import Field, SerializeAsAny, ValidationError
 
 from cml_mcp.cml.simple_webserver.schemas.common import MACAddress, UUID4Type
 from cml_mcp.cml.simple_webserver.schemas.interfaces import InterfaceSlot
@@ -59,9 +60,9 @@ async def add_interface(lab_id: UUID4Type, payload: dict, client: CMLClient) -> 
     resp = await client.post(f"/labs/{lab_id}/interfaces", data=payload)
     # See DEVELOPMENT.md "Object-typed return values" for why these are dicts, not model instances.
     if isinstance(resp, dict):
-        return [SimplifiedInterfaceResponse(**resp).model_dump(exclude_unset=True)]
+        return [SimplifiedInterfaceResponse(**resp).model_dump(exclude_unset=True)]  # pyright: ignore[reportReturnType]
 
-    return [SimplifiedInterfaceResponse(**item).model_dump(exclude_unset=True) for item in resp]
+    return [SimplifiedInterfaceResponse(**item).model_dump(exclude_unset=True) for item in resp]  # pyright: ignore[reportReturnType]
 
 
 def register_tools(mcp: FastMCP) -> None:
@@ -80,7 +81,10 @@ def register_tools(mcp: FastMCP) -> None:
     async def add_interface_to_node(
         lab_id: UUID4Type,
         node: UUID4Type,
-        slot: InterfaceSlot | None = None,
+        slot: Annotated[
+            InterfaceSlot | None,
+            Field(description="Slot number for the new interface. All lower free slots are added too. Omit to use the next free slot."),
+        ] = None,
         mac_address: MACAddress = None,
     ) -> SerializeAsAny[list[SimplifiedInterfaceResponse]]:
         """
@@ -134,7 +138,9 @@ def register_tools(mcp: FastMCP) -> None:
         try:
             resp = await client.get(f"/labs/{lab_id}/nodes/{node_id}/interfaces", params={"data": True, "operational": False})
             # See DEVELOPMENT.md "Object-typed return values" for why this is a dict, not a model instance.
-            return [SimplifiedInterfaceResponse(**iface).model_dump(exclude_unset=True) for iface in resp]
+            return [
+                SimplifiedInterfaceResponse(**iface).model_dump(exclude_unset=True) for iface in resp
+            ]  # pyright: ignore[reportReturnType]
         except httpx2.HTTPStatusError as e:
             raise sanitize_http_error(e) from e
         except ValidationError as e:

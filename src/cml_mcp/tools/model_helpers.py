@@ -36,10 +36,11 @@ while the MCP tool layer remains forgiving.
 
 import json
 import logging
-from typing import TypeVar
+from typing import TypeVar, cast
 
 from pydantic import AfterValidator, BaseModel, BeforeValidator, PlainValidator, ValidationError, WrapValidator
 from pydantic.fields import FieldInfo
+from pydantic_core import InitErrorDetails
 
 logger = logging.getLogger("cml-mcp.tools.model_helpers")
 
@@ -116,7 +117,7 @@ def lenient_construct(model_cls: type[T], data: "dict | str") -> T:
         # Re-raise with context about which model failed
         raise ValidationError.from_exception_data(
             title=model_cls.__name__,
-            line_errors=ve.errors(),
+            line_errors=cast(list[InitErrorDetails], ve.errors()),
         ) from ve
 
 

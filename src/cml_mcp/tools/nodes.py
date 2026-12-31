@@ -33,7 +33,7 @@ from typing import Annotated
 import httpx2
 from fastmcp import FastMCP
 from fastmcp.exceptions import ToolError
-from pydantic import SerializeAsAny, ValidationError
+from pydantic import Field, SerializeAsAny, ValidationError
 
 from cml_mcp.cml.simple_webserver.schemas.common import Coordinate, DefinitionID, PinnedComputeID, TagArray, UUID4Type
 from cml_mcp.cml.simple_webserver.schemas.nodes import (
@@ -50,6 +50,7 @@ from cml_mcp.cml_client import CMLClient
 from cml_mcp.tools.dependencies import get_cml_client_dep
 from cml_mcp.tools.errors import sanitize_http_error, sanitize_response_validation_error
 from cml_mcp.tools.model_helpers import build_payload, field_from
+from cml_mcp.tools.params import Confirm, WaitForConvergence
 
 logger = logging.getLogger("cml-mcp.tools.nodes")
 
@@ -138,15 +139,18 @@ def register_tools(mcp: FastMCP) -> None:  # noqa: C901
         lab_id: UUID4Type,
         node_definition: DefinitionID,  # pyright: ignore[reportInvalidTypeForm]
         label: Annotated[str | None, field_from(NodeCreate, "label")] = None,
-        x: Coordinate | None = None,
-        y: Coordinate | None = None,
-        image_definition: DefinitionID | None = None,  # pyright: ignore[reportInvalidTypeForm]
+        x: Annotated[Coordinate | None, Field(description="Horizontal position on the lab canvas.")] = None,
+        y: Annotated[Coordinate | None, Field(description="Vertical position on the lab canvas.")] = None,
+        image_definition: Annotated[
+            DefinitionID | None,  # pyright: ignore[reportInvalidTypeForm]
+            Field(description="Image definition ID to boot. Omit to use the node definition's default image."),
+        ] = None,
         ram: Ram = None,
         cpus: Cpus = None,
         cpu_limit: CpuLimit = None,
         data_volume: DiskSpace = None,
         boot_disk_size: DiskSpace = None,
-        tags: TagArray | None = None,
+        tags: Annotated[TagArray | None, Field(description="Tags to attach to the node.")] = None,
         configuration: Annotated[str | None, field_from(NodeCreate, "configuration")] = None,
         parameters: Annotated[dict[str, str | None] | None, field_from(NodeCreate, "parameters")] = None,
         hide_links: Annotated[bool | None, field_from(NodeCreate, "hide_links")] = None,
@@ -192,7 +196,7 @@ def register_tools(mcp: FastMCP) -> None:  # noqa: C901
                 params={"populate_interfaces": True},
                 data=payload,
             )
-            return UUID4Type(resp["id"])
+            return str(resp["id"])
         except httpx2.HTTPStatusError as e:
             raise sanitize_http_error(e) from e
         except Exception as e:
@@ -337,7 +341,7 @@ def register_tools(mcp: FastMCP) -> None:  # noqa: C901
     async def start_cml_node(
         lab_id: UUID4Type,
         node_id: UUID4Type,
-        wait_for_convergence: bool = False,
+        wait_for_convergence: WaitForConvergence = False,
     ) -> bool:
         """
         Start (boot) a single node by lab and node UUID.
@@ -367,7 +371,7 @@ def register_tools(mcp: FastMCP) -> None:  # noqa: C901
     @mcp.tool(
         annotations={"title": "Wipe a CML Node", "readOnlyHint": False, "destructiveHint": True, "idempotentHint": True},
     )
-    async def wipe_cml_node(lab_id: UUID4Type, node_id: UUID4Type, confirm: bool = False) -> bool:
+    async def wipe_cml_node(lab_id: UUID4Type, node_id: UUID4Type, confirm: Confirm = False) -> bool:
         """
         Wipe a single node's disks by lab and node UUID. Erases all node data. Node must be stopped first.
 
@@ -393,7 +397,7 @@ def register_tools(mcp: FastMCP) -> None:  # noqa: C901
     @mcp.tool(
         annotations={"title": "Delete a node from a CML lab.", "readOnlyHint": False, "destructiveHint": True},
     )
-    async def delete_cml_node(lab_id: UUID4Type, node_id: UUID4Type, confirm: bool = False) -> bool:
+    async def delete_cml_node(lab_id: UUID4Type, node_id: UUID4Type, confirm: Confirm = False) -> bool:
         """
         Delete a node from a lab by lab and node UUID. Auto-stops and wipes the node first.
 

@@ -186,10 +186,7 @@ async def test_tool_input_schemas_have_no_empty_string_enums(monkeypatch):
         module.register_tools(mcp)
         tools = await mcp.list_tools()
         for tool in tools:
-            schema = tool.parameters
-            if hasattr(schema, "model_dump"):
-                schema = schema.model_dump()
-            bad_paths = _find_empty_string_enums(schema)
+            bad_paths = _find_empty_string_enums(tool.parameters)
             if bad_paths:
                 offenders[tool.name] = bad_paths
 

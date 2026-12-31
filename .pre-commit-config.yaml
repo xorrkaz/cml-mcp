@@ -15,7 +15,7 @@ repos:
   - repo: local
     hooks:
       - id: just-check
-        name: just check (black, isort, flake8)
+        name: just check (black, isort, flake8, pyright)
         entry: just check
         language: system
         types: [python]

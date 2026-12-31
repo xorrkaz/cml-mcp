@@ -65,7 +65,7 @@ class CacheEntry:
 class ThreadSafeCache:
     """Thread-safe cache with TTL support."""
 
-    def __init__(self, ttl: int = 3600, sweep_interval: int | None = None):
+    def __init__(self, ttl: int = 3600, sweep_interval: float | None = None):
         self._cache: dict[str, CacheEntry] = {}
         self._lock = Lock()
         self._ttl = ttl

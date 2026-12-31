@@ -5,10 +5,12 @@
 
 import base64
 import time
+from typing import Any, cast
 
 import pytest
 from fastmcp import Client, FastMCP
 from fastmcp.exceptions import ToolError
+from fastmcp.server.middleware import MiddlewareContext
 from pydantic import AnyHttpUrl
 
 import cml_mcp.tools.dependencies as deps
@@ -27,6 +29,11 @@ class _Client:
 
     async def close(self) -> None:
         self.closed = True
+
+
+def _stop_sweeper(cache: ThreadSafeCache) -> None:
+    assert cache._sweep_task is not None
+    cache._sweep_task.cancel()
 
 
 def _basic(password: str) -> str:
@@ -56,10 +63,10 @@ async def test_new_auth_header_gets_new_session_and_old_one_expires(monkeypatch,
     async def request(auth_header: str) -> _Client:
         headers["x-authorization"] = auth_header
 
-        async def call_next(_):
+        async def call_next(context: MiddlewareContext[Any]) -> Any:
             return deps._request_client.get()
 
-        return await middleware.on_request(None, call_next)
+        return await middleware.on_request(cast(MiddlewareContext, None), call_next)
 
     old = await request(old_header)
     new = await request(new_header)
@@ -74,7 +81,7 @@ async def test_new_auth_header_gets_new_session_and_old_one_expires(monkeypatch,
 
     assert old.closed and not new.closed
     assert [e.value for e in cache._cache.values()] == [new]
-    cache._sweep_task.cancel()
+    _stop_sweeper(cache)
 
 
 async def test_rejected_credentials_are_never_cached_and_failed_relogin_evicts(monkeypatch):
@@ -102,7 +109,9 @@ async def test_rejected_credentials_are_never_cached_and_failed_relogin_evicts(m
     @server.tool
     async def relogin() -> bool:
         try:
-            await deps._request_client.get().login()
+            request_client = deps._request_client.get()
+            assert request_client is not None
+            await request_client.login()
         except Exception as e:
             raise ToolError(e) from e
         return True
@@ -116,7 +125,7 @@ async def test_rejected_credentials_are_never_cached_and_failed_relogin_evicts(m
 
         headers["x-authorization"] = _basic("old-pass")
         await client.call_tool("relogin")
-        cached = next(iter(cache._cache.values())).value
+        cached = cast(_Client, next(iter(cache._cache.values())).value)
 
         password_changed = True
         with pytest.raises(ToolError):
@@ -124,4 +133,4 @@ async def test_rejected_credentials_are_never_cached_and_failed_relogin_evicts(m
 
     assert cache._cache == {}
     assert cached.closed
-    cache._sweep_task.cancel()
+    _stop_sweeper(cache)

@@ -128,7 +128,7 @@ class Settings(BaseSettings):
     )
 
 
-def validate_stdio_auth(cml_url: str | None, cml_username: str | None, cml_password: str | None, cml_jwt: str | None) -> None:
+def validate_stdio_auth(cml_url: AnyHttpUrl | str | None, cml_username: str | None, cml_password: str | None, cml_jwt: str | None) -> None:
     """Validate the stdio-transport auth configuration, raising ValueError on any conflict.
 
     Extracted from the module-level startup check so the mutual-exclusion rules between

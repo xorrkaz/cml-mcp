@@ -68,6 +68,7 @@ def resource_id_from(arguments: dict[str, Any] | None) -> str:
 @functools.cache
 def _tool_calls_counter():
     """The cml_mcp.tool_calls counter; a no-op instrument until a MeterProvider is configured."""
+    assert metrics is not None  # audit() only calls this when OpenTelemetry is installed
     return metrics.get_meter("cml-mcp").create_counter("cml_mcp.tool_calls", description="Tool calls and rejected requests by outcome")
 
 

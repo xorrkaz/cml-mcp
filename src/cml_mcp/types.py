@@ -95,8 +95,10 @@ class SuperSimplifiedNodeDefinitionResponse(BaseModel, extra="ignore"):
 class SimplifiedInterfaceBase(BaseModel, extra="ignore"):
     """Interface object."""
 
-    label: str = Field(default=None)
-    is_connected: bool = Field(default=None, description="Whether this interface is connected (in-use).")
+    label: str = Field(default=None)  # pyright: ignore[reportAssignmentType]
+    is_connected: bool = Field(
+        default=None, description="Whether this interface is connected (in-use)."
+    )  # pyright: ignore[reportAssignmentType]
 
 
 class SimplifiedInterfaceResponse(SimplifiedInterfaceBase, extra="ignore"):
@@ -116,9 +118,13 @@ class ConsoleLogOutput(BaseModel, extra="forbid"):
 class SimplifiedLab(BaseDBModel, extra="ignore"):
     """A simplified lab object with only essential fields."""
 
-    lab_description: LabDescription = Field(default=None)  # pyright: ignore[reportInvalidTypeForm]
+    lab_description: LabDescription = Field(default=None)  # pyright: ignore[reportAssignmentType, reportInvalidTypeForm]
     lab_title: LabTitle = Field(...)  # pyright: ignore[reportInvalidTypeForm]
-    owner: LabOwner = Field(default=None)  # pyright: ignore[reportInvalidTypeForm]
-    owner_username: UserName = Field(default=None, description="The owner username.")
-    owner_fullname: UserFullName = Field(default=None, description="The owner full name.")
+    owner: LabOwner = Field(default=None)  # pyright: ignore[reportAssignmentType, reportInvalidTypeForm]
+    owner_username: UserName = Field(
+        default=None, description="The owner username."
+    )  # pyright: ignore[reportAssignmentType, reportInvalidTypeForm]
+    owner_fullname: UserFullName = Field(
+        default=None, description="The owner full name."
+    )  # pyright: ignore[reportAssignmentType, reportInvalidTypeForm]
     state: LabStateModel = Field(...)  # pyright: ignore[reportInvalidTypeForm]

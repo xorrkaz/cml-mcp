@@ -456,6 +456,7 @@ class CustomHttpRequestMiddleware(Middleware):
         if jwt:
             client_cache_key = token_cache_key(jwt, cache_key_suffix)
         else:
+            assert password is not None  # Every path above sets either a token or a username and password.
             pwd_hash = hashlib.sha256(password.encode()).hexdigest()
             client_cache_key = f"userpass:{username}:{pwd_hash}:{cache_key_suffix}"
         log_identifier = redact_key(client_cache_key)

@@ -40,7 +40,7 @@ from mcp.types import TextContent
 from cml_mcp.cml.simple_webserver.schemas.common import UUID4Type
 
 # Syntactically-valid UUID4 for link/interface ids the mock client doesn't otherwise validate.
-_FAKE_UUID = UUID4Type("90f84e38-a71c-4d57-8d90-00fa8a197385")
+_FAKE_UUID = str("90f84e38-a71c-4d57-8d90-00fa8a197385")
 
 # mock_only: the bug is a FastMCP-side argument-validation failure, identical in mock and live
 # mode, so a live server adds no coverage here. It would also create real labs/users/groups,
@@ -53,7 +53,7 @@ def _result_uuid(result) -> UUID4Type:
     assert isinstance(result.content, list)
     assert len(result.content) > 0
     assert isinstance(result.content[0], TextContent)
-    return UUID4Type(result.content[0].text)
+    return str(result.content[0].text)
 
 
 async def test_create_empty_lab_with_no_arguments(main_mcp_client: Client[FastMCPTransport]):
@@ -98,7 +98,7 @@ async def test_modify_cml_node_omits_unspecified_fields(main_mcp_client: Client[
     client = PatchRecorder()
     monkeypatch.setattr(nodes, "get_cml_client_dep", lambda: client)
     lab_id = _FAKE_UUID
-    node_id = UUID4Type("ece66cc3-60f6-4b9e-a8b3-2b387d6956cd")
+    node_id = str("ece66cc3-60f6-4b9e-a8b3-2b387d6956cd")
 
     result = await main_mcp_client.call_tool(
         name="modify_cml_node",

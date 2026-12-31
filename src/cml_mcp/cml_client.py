@@ -134,6 +134,7 @@ class CMLClient:
         self._token = None
         self.admin = None
         self.needs_reauth = False
+        self._native_cli: bool | None = None  # Whether the server has the /cli API; set by tools/cli.py on first use.
 
         self.base_url = _validate_host(host.rstrip("/"))
         self.api_base = f"{self.base_url}/api/v0"
@@ -360,14 +361,14 @@ class CMLClient:
             logger.exception("Error streaming GET request to %s", url)
             raise e
 
-    async def post(self, endpoint: str, data: dict | None = None, params: dict | None = None, timeout: float | None = None) -> Any | None:
+    async def post(self, endpoint: str, data: dict | None = None, params: dict | None = None, timeout: float | None = None) -> Any:
         """
         Make a POST request to the CML API.
         """
         await self.check_authentication()
         url = f"{self.api_base}{endpoint}"
         try:
-            resp = await self.client.post(url, json=data, params=params, **({"timeout": timeout} if timeout else {}))
+            resp = await self.client.post(url, json=data, params=params, timeout=timeout or httpx2.USE_CLIENT_DEFAULT)
             resp.raise_for_status()
             if resp.status_code == 204:  # No content
                 return None
@@ -376,7 +377,7 @@ class CMLClient:
             logger.exception("Error making POST request to %s", url)
             raise e
 
-    async def put(self, endpoint: str, data: dict | None = None) -> Any | None:
+    async def put(self, endpoint: str, data: dict | None = None) -> Any:
         """
         Make a PUT request to the CML API.
         """
@@ -392,7 +393,7 @@ class CMLClient:
             logger.exception("Error making PUT request to %s", url)
             raise e
 
-    async def delete(self, endpoint: str) -> dict | None:
+    async def delete(self, endpoint: str) -> Any:
         """
         Make a DELETE request to the CML API.
         """
@@ -408,7 +409,7 @@ class CMLClient:
             logger.exception("Error making DELETE request to %s", url)
             raise e
 
-    async def patch(self, endpoint: str, data: dict | None = None) -> Any | None:
+    async def patch(self, endpoint: str, data: dict | None = None) -> Any:
         """
         Make a PATCH request to the CML API.
         """

@@ -50,6 +50,17 @@ profile = "black"
 line_length = 140
 skip_glob = ["src/cml_mcp/cml/**"]
 
+[tool.pyright]
+include = ["src", "tests"]
+# Generated from CML; see AGENTS.md.
+exclude = ["src/cml_mcp/cml"]
+ignore = ["src/cml_mcp/cml"]
+# cml_mcp/__init__.py adds this to sys.path so the generated schemas can import each other.
+extraPaths = ["src", "src/cml_mcp/cml"]
+pythonVersion = "3.12"
+venvPath = "."
+venv = ".venv"
+
 [tool.uv.sources]
 cml-mcp = { workspace = true }
 
@@ -62,6 +73,7 @@ dev = [
     "black",
     "isort",
     "flake8",
+    "pyright>=1.1.414",
 ]
 
 [tool.pytest.ini_options]

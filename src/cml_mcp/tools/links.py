@@ -77,7 +77,7 @@ def register_tools(mcp: FastMCP) -> None:
         try:
             payload = build_payload(src_int=str(src_int), dst_int=str(dst_int))
             resp = await client.post(f"/labs/{lab_id}/links", data=payload)
-            return UUID4Type(resp["id"])
+            return str(resp["id"])
         except httpx2.HTTPStatusError as e:
             raise sanitize_http_error(e) from e
         except Exception as e:
@@ -104,7 +104,7 @@ def register_tools(mcp: FastMCP) -> None:
         try:
             resp = await client.get(f"/labs/{lab_id}/links", params={"data": True})
             # See DEVELOPMENT.md "Object-typed return values" for why this is a dict, not a model instance.
-            return [LinkResponse(**link).model_dump(exclude_unset=True) for link in resp]
+            return [LinkResponse(**link).model_dump(exclude_unset=True) for link in resp]  # pyright: ignore[reportReturnType]
         except httpx2.HTTPStatusError as e:
             raise sanitize_http_error(e) from e
         except ValidationError as e:

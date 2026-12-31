@@ -20,9 +20,10 @@ src/cml_mcp/
   cml/                 # Auto-generated Pydantic schemas from CML (Cisco license)
   tools/               # One module per functional area (see below)
     cache.py           # Thread-safe async session cache for HTTP mode
-    dependencies.py    # Shared CML client dependency and elicitation helper
+    dependencies.py    # Shared CML client dependency
     middleware.py      # HTTP middleware and ACL enforcement
     model_helpers.py   # Lenient Pydantic construction (strips unknown fields, accepts JSON strings)
+    params.py          # Parameter types shared by several tools (Confirm, WaitForConvergence)
 tests/
   conftest.py          # Fixtures; USE_MOCKS env var switches mock ↔ live mode
   mocks/               # Pre-recorded JSON responses for offline testing
@@ -30,7 +31,7 @@ tests/
 acl.yaml.example       # Reference for HTTP-mode ACL configuration
 server.json            # MCP server registry metadata
 Justfile               # Task runner (test, build, publish, clean, …)
-pyproject.toml         # Build config; linters: black (140), isort, flake8
+pyproject.toml         # Build config; linters: black (140), isort, flake8, pyright
 ```
 
 ## Tool Modules (`src/cml_mcp/tools/`)
@@ -53,7 +54,7 @@ Each module exposes a `register_tools(mcp)` function called from `server.py`.
 ## Key Conventions
 
 - **Object arguments** — Most tools use flat primitive parameters (str, int, bool, etc.) for better LLM compatibility, especially with smaller / open-weight models. Only `create_full_lab_topology` still accepts `Model | dict | str` and uses `model_helpers.lenient_construct` to strip unknown fields and parse JSON-encoded strings (helpful for clients like AI Canvas).
-- **Destructive tools** — `wipe_*` and `delete_*` tools route confirmation through `elicit_confirmation()` in `tools/dependencies.py`. **Elicitation is currently disabled** (the helper returns `True` unconditionally) because several MCP clients — notably GitHub Copilot — either don't support `ctx.elicit()` cleanly or duplicate the prompt. While disabled, every destructive tool relies entirely on the `CRITICAL:` line in its docstring to push the LLM to ask the user for confirmation. Keep using `await elicit_confirmation(ctx, ...)` in new destructive tools so re-enabling later is a one-line change.
+- **Destructive tools** — every `wipe_*` and `delete_*` tool takes `confirm: Confirm = False` (from `tools/params.py`) and raises a `ToolError` describing the effect until it is called again with `confirm=true`. The `CRITICAL:` docstring line tells the LLM to ask the user first. MCP elicitation is not used, because several clients do not support it cleanly. See "Two-stage confirm for destructive tools" in [DEVELOPMENT.md](DEVELOPMENT.md).
 - **Admin-only tools** — `create_cml_user`, `delete_cml_user`, `create_cml_group`, `delete_cml_group`, `list_cml_uploaded_image_files`, `create/modify/delete_cml_node_definition`, `create/modify/delete_cml_image_definition` check `client.is_admin()` at runtime and raise if the caller is not an admin.
 - **Node and image definitions** — `create_cml_node_definition` and `modify_cml_node_definition` take the YAML CML exports instead of flat arguments, because `NodeDefinition` is deeply nested (the same exception as `create_full_lab_topology`). The image definition tools are flattened from `ImageDefinition`, with `id` exposed as `image_id` (see `PARAM_ALIASES` in `tests/test_schema_drift.py`). The create and modify tools are non-destructive; the delete tools are destructive and need `confirm=true`. CML only offers `PUT`, which resets omitted fields: `modify_cml_node_definition` therefore needs the complete YAML, while `modify_cml_image_definition` reads the stored definition and merges the supplied fields into it. The exception is `configuration`: CML stores it but never returns it, so it is reset to the node definition's default unless the caller supplies it again. CML refuses to change `disk_image*`, so the modify tool does not expose them. Both node definition tools refuse YAML without `inherited`: CML 2.11 accepts it, but `GET /simplified_node_definitions` then fails for every node definition. There is no upload tool: disk images are uploaded through the CML UI or `virl2_client`.
 - **CLI commands** — `send_cli_command` (exec/operational mode) and `send_cli_config_command` (configuration mode) both use PyATS (via `virl2_client.ClPyats`) and share the `_run_cli_command_sync` helper in `tools/cli.py`. `send_cli_config_command` enters configuration mode automatically; omit `configure terminal` / `end`. `label` is the node label, not the UUID. Both tools, plus `get_console_log`, accept an optional `console` integer (default `0`) to select which serial port to use; Docker-based nodes often expose a second console on index `1`. The sync helper serializes CLI operations while it changes the process-wide working directory, and always calls `pylab.cleanup()` in a `finally` block -- `ClPyats` builds a fresh testbed/connection per call and never reuses it, so skipping cleanup leaks an SSH/pty file descriptor per invocation.
@@ -113,7 +114,7 @@ This project uses [`just`](https://github.com/casey/just) as its task runner. **
 | `just update` | Upgrade all dependencies |
 | `just test [args]` | Run offline test suite with mocks (default `USE_MOCKS=true`). Pass pytest args, e.g. `just test "-x -k packet"` |
 | `just test-live [args]` | Run tests against a real CML server (`USE_MOCKS=false`) |
-| `just check` | Run all lint/style checks: `black --check`, `isort --check-only`, `flake8` over `src/` + `tests/` |
+| `just check` | Run all lint/style checks: `black --check`, `isort --check-only`, `flake8`, `pyright` over `src/` + `tests/` |
 | `just format` | Auto-fix formatting drift (`black`, `isort`) |
 | `just build` | Build wheel + multi-arch Docker image |
 | `just publish` | Publish to PyPI, MCP registry, and Docker Hub |
@@ -122,6 +123,8 @@ This project uses [`just`](https://github.com/casey/just) as its task runner. **
 **Before finishing any code change, run `just check` and `just test`.** Both must be green.
 
 If `just check` reports formatting drift, fix it with `just format`.
+
+Pyright must report zero errors. Prefer fixing the type over adding an ignore. Where an ignore is needed (e.g. the generated CML type aliases, or a `model_dump()` dict returned from a model-typed tool), name the rule, and put the comment on the exact line of the expression so `black` cannot move it: put each `Annotated[...]` argument on its own line.
 
 Line length is 140. Auto-generated schemas under `src/cml_mcp/cml/` are excluded from formatting and lint.
 
@@ -139,7 +142,7 @@ When adding a new `@mcp.tool` to a module under `src/cml_mcp/tools/`:
 2. **Annotate destructive/read-only behavior** in the `annotations={...}` dict on `@mcp.tool` (`readOnlyHint`, `destructiveHint`, `idempotentHint`, `title`).
 3. **Prefer flat primitive parameters** — see [Flat primitive arguments](#flat-primitive-arguments) below. Reserve `Model | dict | str` parameter unions for genuinely deep recursive structures (currently only `create_full_lab_topology`'s `topology`); for those, convert with `lenient_construct(Model, value)` from `tools/model_helpers.py`.
 4. **Wrap the body in `try/except`** — catch `httpx2.HTTPStatusError` first and re-raise as `raise ToolError(f"HTTP error {e.response.status_code}: {e.response.text}") from e`, then a generic `Exception` handler that logs with `logger.exception(...)` and re-raises as `raise ToolError(e) from e`. Always chain with `from e` when re-raising inside an `except ... as e:` block so the original traceback is preserved; omit `from e` only for a `ToolError` raised directly from validation logic with no originating exception in scope.
-5. **For destructive tools**, call `await elicit_confirmation(ctx, "...")` (from `tools/dependencies.py`) and put a `CRITICAL:` line in the docstring so LLMs ask the user even when `elicit` is unavailable.
+5. **For destructive tools**, add `confirm: Confirm = False` (from `tools/params.py`), raise a `ToolError` describing the effect when it is false, and put a `CRITICAL:` line in the docstring.
 6. **For admin-only tools**, gate with `if not await client.is_admin(): raise ValueError(...)` inside the `try` block from convention 4 — the generic `except Exception` handler there catches it and re-raises it as `ToolError`, so callers always see a `ToolError`, never a raw `ValueError`.
 7. **Docstring format** — docstrings are written **exclusively for LLMs**, never humans. Do NOT reference internal repo paths (e.g. `tests/input_data/...`), contributor workflows, or other developer-only context inside a tool docstring; that material belongs in `AGENTS.md` or `DEVELOPMENT.md`. Use a one-line action summary, a few terse fact lines (required/optional fields, return shape, constraints), and an `Examples:` block with 2–3 sample user prompts to aid LLM tool selection on smaller models.
 8. **Object return types use `model_dump`** — any tool whose return type is a Pydantic response model (or `list[...]` thereof) MUST construct the model from the raw CML response, then:
@@ -159,6 +162,7 @@ Tools that wrap a CML schema model (e.g. `LabRequest`, `NodeCreate`, `UserCreate
 
 **Rules:**
 
+- Every parameter needs a description at the top level of its schema (`tests/test_server_metadata.py` checks this). An alias such as `LabTitle | None` only carries one inside `anyOf`, so wrap it: `Annotated[LabTitle | None, Field(description="...")]`.
 - Do NOT use `Model | dict | str` parameter unions for flattened tools. Reserve object-typed parameters only for genuinely deep recursive structures (currently only `create_full_lab_topology`'s `topology`).
 - **Carry per-parameter constraints from the source schema into the tool signature** via `Annotated[T, field_from(SourceModel, "field_name")]` (`field_from` lives in `tools/model_helpers.py`). This propagates the source model's `description`, numeric bounds (`ge` / `le`), string constraints (`min_length` / `max_length` / `pattern`), and `examples` into the JSON Schema FastMCP exposes to MCP clients. Tool-calling LLMs — especially small / open-weight models — rely on the per-parameter `inputSchema`, not just the docstring; a bare `int | None` tells them nothing. Where the source schema already defines a reusable type alias (e.g. `NodeLabel`, `Coordinate`, `Ram`, `LabTitle`, `UUID4Type`), prefer importing and using the alias directly — same effect with less boilerplate. For enumerable string fields, prefer `Literal[...]` over a free `str` even if the source schema uses a free string.
 - Build the request payload as a plain `dict` inside the tool body, omitting keys whose value is `None`, then `await client.post(..., data=payload)`. Avoid constructing the source Pydantic model when many of its fields default to `None` — strict typing in the auto-generated CML schemas often rejects `None` even when the field has `default=None`. The CML server validates the payload.

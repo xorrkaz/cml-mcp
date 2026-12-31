@@ -28,13 +28,14 @@ Lab management tools for CML MCP server.
 
 import asyncio
 import logging
+import re
 from typing import Annotated
 
 import httpx2
 import yaml
 from fastmcp import FastMCP
 from fastmcp.exceptions import ToolError
-from pydantic import SerializeAsAny, ValidationError
+from pydantic import Field, SerializeAsAny, ValidationError
 
 from cml_mcp.border_style import normalize_topology_border_styles, wire_topology_border_styles
 from cml_mcp.cml.simple_common.schemas.types import UUID4_REG, UUID4Type
@@ -45,6 +46,7 @@ from cml_mcp.cml_client import CMLClient
 from cml_mcp.tools.dependencies import get_cml_client_dep
 from cml_mcp.tools.errors import sanitize_http_error, sanitize_response_validation_error
 from cml_mcp.tools.model_helpers import build_payload, field_from, lenient_construct, parse_json_arg
+from cml_mcp.tools.params import Confirm, WaitForConvergence
 from cml_mcp.types import SimplifiedLab
 
 logger = logging.getLogger("cml-mcp.tools.labs")
@@ -70,7 +72,7 @@ def _validate_lab_associations(items: list[dict] | None, kind: str) -> None:
                 f"(missing={sorted(missing)}, unexpected={sorted(extra)})"
             )
         ent_id = entry["id"]
-        if not isinstance(ent_id, str) or not UUID4_REG.match(ent_id):
+        if not isinstance(ent_id, str) or not re.fullmatch(UUID4_REG, ent_id):
             raise ToolError(f"{prefix}: 'id' must be a UUID4 string, got {ent_id!r}")
         perms = entry["permissions"]
         if not isinstance(perms, list) or not perms:
@@ -88,7 +90,7 @@ async def get_all_labs(client: CMLClient) -> list[UUID4Type]:
         list[UUID4Type]: A list of lab IDs.
     """
     labs = await client.get("/labs", params={"show_all": True})
-    return [UUID4Type(lab) for lab in labs]
+    return [str(lab) for lab in labs]
 
 
 async def download_lab_file(lab_id: UUID4Type, client: CMLClient) -> str:
@@ -131,7 +133,7 @@ async def create_full_topology_from_obj(topology: Topology, client: CMLClient) -
     if not payload.get("lab", {}).get("node_staging", {}).get("enabled"):
         payload.get("lab", {}).pop("node_staging", None)
     resp = await client.post("/import", data=payload)
-    return UUID4Type(resp["id"])
+    return str(resp["id"])
 
 
 def register_tools(mcp: FastMCP) -> None:  # noqa: C901
@@ -143,7 +145,12 @@ def register_tools(mcp: FastMCP) -> None:  # noqa: C901
             "readOnlyHint": True,
         }
     )
-    async def get_cml_labs(user: UserName | None = None) -> SerializeAsAny[list[SimplifiedLab]]:  # pyright: ignore[reportInvalidTypeForm]
+    async def get_cml_labs(
+        user: Annotated[
+            UserName | None,  # pyright: ignore[reportInvalidTypeForm]
+            Field(description="Only return labs owned by this CML username. Omit for all labs visible to you."),
+        ] = None,
+    ) -> SerializeAsAny[list[SimplifiedLab]]:
         """
         List CML labs, optionally filtered by owner username.
 
@@ -196,15 +203,15 @@ def register_tools(mcp: FastMCP) -> None:  # noqa: C901
         },
     )
     async def create_empty_lab(
-        title: LabTitle | None = None,  # pyright: ignore[reportInvalidTypeForm]
+        title: Annotated[LabTitle | None, Field(description="Title of the lab.")] = None,  # pyright: ignore[reportInvalidTypeForm]
         description: Annotated[str | None, field_from(LabRequest, "description")] = None,
-        notes: LabNotes | None = None,  # pyright: ignore[reportInvalidTypeForm]
+        notes: Annotated[LabNotes | None, Field(description="Free-form lab notes.")] = None,  # pyright: ignore[reportInvalidTypeForm]
         owner: Annotated[str | None, field_from(LabRequest, "owner")] = None,
     ) -> UUID4Type:
         """
         Create an empty CML lab (no nodes/links). Returns the new lab UUID.
 
-        Optional: title (1-64 chars), owner (UUID), description (<=4096 chars), notes (<=32768 chars).
+        Optional: title (1-64 chars), owner (UUID), description (<=4096 chars), notes (<=65536 chars).
         Use set_cml_lab_permissions to configure group/user access after creation.
 
         Examples:
@@ -221,7 +228,7 @@ def register_tools(mcp: FastMCP) -> None:  # noqa: C901
                 owner=str(owner) if owner is not None else None,
             )
             resp = await client.post("/labs", data=payload)
-            return UUID4Type(resp["id"])
+            return str(resp["id"])
         except httpx2.HTTPStatusError as e:
             raise sanitize_http_error(e) from e
         except Exception as e:
@@ -241,9 +248,9 @@ def register_tools(mcp: FastMCP) -> None:  # noqa: C901
     )
     async def modify_cml_lab(
         lab_id: UUID4Type,
-        title: LabTitle | None = None,  # pyright: ignore[reportInvalidTypeForm]
+        title: Annotated[LabTitle | None, Field(description="Title of the lab.")] = None,  # pyright: ignore[reportInvalidTypeForm]
         description: Annotated[str | None, field_from(LabRequest, "description")] = None,
-        notes: LabNotes | None = None,  # pyright: ignore[reportInvalidTypeForm]
+        notes: Annotated[LabNotes | None, Field(description="Free-form lab notes.")] = None,  # pyright: ignore[reportInvalidTypeForm]
         owner: Annotated[str | None, field_from(LabRequest, "owner")] = None,
     ) -> bool:
         """
@@ -323,7 +330,14 @@ def register_tools(mcp: FastMCP) -> None:  # noqa: C901
             "destructiveHint": False,
         },
     )
-    async def create_full_lab_topology(topology: Topology | dict | str) -> UUID4Type:
+    async def create_full_lab_topology(
+        topology: Annotated[
+            Topology | dict | str,
+            Field(
+                description="The complete lab as a structured object with top-level keys lab, nodes and links, and optionally annotations."
+            ),
+        ],
+    ) -> UUID4Type:
         """
         Import a complete CML lab from a Topology object (nodes + links + lab metadata).
 
@@ -366,7 +380,7 @@ def register_tools(mcp: FastMCP) -> None:  # noqa: C901
     )
     async def start_cml_lab(
         lab_id: UUID4Type,
-        wait_for_convergence: bool = False,
+        wait_for_convergence: WaitForConvergence = False,
     ) -> bool:
         """
         Start (boot) a CML lab and all its nodes by lab UUID.
@@ -444,9 +458,10 @@ def register_tools(mcp: FastMCP) -> None:  # noqa: C901
             "idempotentHint": True,
         },
     )
-    async def wipe_cml_lab(lab_id: UUID4Type, confirm: bool = False) -> bool:
+    async def wipe_cml_lab(lab_id: UUID4Type, confirm: Confirm = False) -> bool:
         """
-        Wipe a CML lab by UUID -- erases all node disk data and configurations. Lab is stopped first if needed.
+        Wipe a CML lab by UUID -- erases all node disk data and configurations.
+        The lab must be stopped first (use stop_cml_lab).
 
         CRITICAL: Destructive and irreversible. Call without confirm to preview, ask the user to confirm, then call again with confirm=true.
 
@@ -474,7 +489,7 @@ def register_tools(mcp: FastMCP) -> None:  # noqa: C901
             "destructiveHint": True,
         },
     )
-    async def delete_cml_lab(lab_id: UUID4Type, confirm: bool = False) -> bool:
+    async def delete_cml_lab(lab_id: UUID4Type, confirm: Confirm = False) -> bool:
         """
         Delete a CML lab by UUID. Auto-stops and wipes the lab first.
 
@@ -518,7 +533,7 @@ def register_tools(mcp: FastMCP) -> None:  # noqa: C901
                 lab = await client.get(f"/labs/{lab_id}")
                 if lab["lab_title"] == str(title):
                     # See DEVELOPMENT.md "Object-typed return values" for why this is a dict, not a model instance.
-                    return Lab(**lab).model_dump(exclude_unset=True)
+                    return Lab(**lab).model_dump(exclude_unset=True)  # pyright: ignore[reportReturnType]
             raise ValueError(f"Lab with title '{title}' not found.")
         except httpx2.HTTPStatusError as e:
             raise sanitize_http_error(e) from e
@@ -553,7 +568,13 @@ def register_tools(mcp: FastMCP) -> None:  # noqa: C901
     @mcp.tool(
         annotations={"title": "Clone CML Lab", "readOnlyHint": False, "destructiveHint": False},
     )
-    async def clone_cml_lab(lab_id: UUID4Type, new_title: LabTitle | None = None) -> UUID4Type:  # pyright: ignore[reportInvalidTypeForm]
+    async def clone_cml_lab(
+        lab_id: UUID4Type,
+        new_title: Annotated[
+            LabTitle | None,  # pyright: ignore[reportInvalidTypeForm]
+            Field(description="Title for the clone. Omit to use 'Copy of <original title>'."),
+        ] = None,
+    ) -> UUID4Type:
         """
         Clone an existing lab by UUID, optionally with a new title. Returns the new lab's UUID.
         If new_title is omitted, the clone is named "Copy of <original title>".

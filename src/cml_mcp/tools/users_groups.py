@@ -32,7 +32,7 @@ from typing import Annotated
 import httpx2
 from fastmcp import FastMCP
 from fastmcp.exceptions import ToolError
-from pydantic import SerializeAsAny, ValidationError
+from pydantic import Field, SerializeAsAny, ValidationError
 
 from cml_mcp.cml.simple_webserver.schemas.common import GroupName, UserFullName, UserName, UUID4Type
 from cml_mcp.cml.simple_webserver.schemas.groups import GroupCreate, GroupResponse
@@ -40,6 +40,7 @@ from cml_mcp.cml.simple_webserver.schemas.users import UserCreate, UserResponse
 from cml_mcp.tools.dependencies import get_cml_client_dep
 from cml_mcp.tools.errors import sanitize_http_error, sanitize_response_validation_error
 from cml_mcp.tools.model_helpers import build_payload, field_from
+from cml_mcp.tools.params import Confirm
 
 logger = logging.getLogger("cml-mcp.tools.users_groups")
 
@@ -68,7 +69,7 @@ def register_tools(mcp: FastMCP) -> None:  # noqa: C901
         try:
             users = await client.get("/users")
             # See DEVELOPMENT.md "Object-typed return values" for why this is a dict, not a model instance.
-            return [UserResponse(**user).model_dump(exclude_unset=True) for user in users]
+            return [UserResponse(**user).model_dump(exclude_unset=True) for user in users]  # pyright: ignore[reportReturnType]
         except httpx2.HTTPStatusError as e:
             raise sanitize_http_error(e) from e
         except ValidationError as e:
@@ -90,7 +91,10 @@ def register_tools(mcp: FastMCP) -> None:  # noqa: C901
     async def create_cml_user(
         username: UserName,  # pyright: ignore[reportInvalidTypeForm]
         password: Annotated[str, field_from(UserCreate, "password")],
-        fullname: UserFullName | None = None,  # pyright: ignore[reportInvalidTypeForm]
+        fullname: Annotated[
+            UserFullName | None,  # pyright: ignore[reportInvalidTypeForm]
+            Field(description="The full name of the user."),
+        ] = None,
         description: Annotated[str | None, field_from(UserCreate, "description")] = None,
         email: Annotated[str | None, field_from(UserCreate, "email")] = None,
         admin: Annotated[bool | None, field_from(UserCreate, "admin")] = None,
@@ -133,7 +137,7 @@ def register_tools(mcp: FastMCP) -> None:  # noqa: C901
                 pubkey=pubkey,
             )
             resp = await client.post("/users", data=payload)
-            return UUID4Type(resp["id"])
+            return str(resp["id"])
         except httpx2.HTTPStatusError as e:
             raise sanitize_http_error(e) from e
         except Exception as e:
@@ -147,7 +151,7 @@ def register_tools(mcp: FastMCP) -> None:  # noqa: C901
             "destructiveHint": True,
         },
     )
-    async def delete_cml_user(user_id: UUID4Type, confirm: bool = False) -> bool:
+    async def delete_cml_user(user_id: UUID4Type, confirm: Confirm = False) -> bool:
         """
         Delete a CML user by UUID. Requires admin privileges.
 
@@ -192,7 +196,7 @@ def register_tools(mcp: FastMCP) -> None:  # noqa: C901
         try:
             groups = await client.get("/groups")
             # See DEVELOPMENT.md "Object-typed return values" for why this is a dict, not a model instance.
-            return [GroupResponse(**group).model_dump(exclude_unset=True) for group in groups]
+            return [GroupResponse(**group).model_dump(exclude_unset=True) for group in groups]  # pyright: ignore[reportReturnType]
         except httpx2.HTTPStatusError as e:
             raise sanitize_http_error(e) from e
         except ValidationError as e:
@@ -240,7 +244,7 @@ def register_tools(mcp: FastMCP) -> None:  # noqa: C901
                 associations=associations,
             )
             resp = await client.post("/groups", data=payload)
-            return UUID4Type(resp["id"])
+            return str(resp["id"])
         except httpx2.HTTPStatusError as e:
             raise sanitize_http_error(e) from e
         except Exception as e:
@@ -254,7 +258,7 @@ def register_tools(mcp: FastMCP) -> None:  # noqa: C901
             "destructiveHint": True,
         },
     )
-    async def delete_cml_group(group_id: UUID4Type, confirm: bool = False) -> bool:
+    async def delete_cml_group(group_id: UUID4Type, confirm: Confirm = False) -> bool:
         """
         Delete a CML group by UUID. Requires admin privileges.
 
