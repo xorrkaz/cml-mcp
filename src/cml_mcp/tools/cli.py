@@ -31,7 +31,7 @@ import logging
 import os
 import re
 import socket
-from typing import Annotated
+from typing import Annotated, Any
 
 import httpx2
 from fastmcp import Context, FastMCP
@@ -75,6 +75,26 @@ def _check_console_server_reachable(pylab: ClPyats) -> None:
             f"Cannot reach the CML console server at {host}:{port} ({e}). PyATS needs this port to be reachable from "
             "the MCP server. Open it, or use a CML 2.11+ controller, where CLI commands go over the HTTPS API instead."
         ) from e
+
+
+def _format_cli_output(results: Any) -> str:
+    """
+    Turn a Unicon result into text. PyATS and CML's /cli API both return one.
+
+    It is a string for one command, a dict of command to output for several, and a list of outputs (alone or as a dict value)
+    when a command is repeated. It can also be empty when there was no output.
+    """
+    if not results:
+        return ""
+    if isinstance(results, dict):
+        blocks = []
+        for command, outputs in results.items():
+            for output in outputs if isinstance(outputs, list) else [outputs]:
+                blocks.append(f"Command: {command}\nOutput:\n{_format_cli_output(output)}\n")
+        return "".join(blocks)
+    if isinstance(results, list):
+        return "\n".join(_format_cli_output(output) for output in results)
+    return str(results)
 
 
 def _run_cli_command_sync(
@@ -137,14 +157,7 @@ def _run_cli_command_sync(
                 # Send the command as an exec/operational command
                 results = pylab.run_command(str(label), commands)
 
-            # Genie may return dict output where the key is the command and the value is its output.
-            if isinstance(results, dict):
-                output = ""
-                for cmd, cmd_output in results.items():
-                    output += f"Command: {cmd}\nOutput:\n{cmd_output}\n"
-            else:
-                output = str(results)
-
+            output = _format_cli_output(results)
             span.set_attribute("cli_command.output_length", len(output))
         return output
     finally:
@@ -174,11 +187,12 @@ async def _send_cli_command_native(
     if node_id is None:
         raise ToolError(f"No node with label '{label}' was found in lab {lab_id}")
     try:
-        return await client.post(
+        results = await client.post(
             f"/labs/{lab_id}/nodes/{node_id}/cli",
             data={"config_command": config_command, "command": command, "serial_port": console, "timeout": 300},
             timeout=310,  # Slightly above the server-side max CLI timeout (300s).
         )
+        return _format_cli_output(results)
     except httpx2.HTTPStatusError as e:
         if e.response.status_code == 404:  # The node was just resolved, so the route itself is missing (CML < 2.11).
             raise ToolError(
@@ -288,7 +302,7 @@ def register_tools(mcp: FastMCP) -> None:
         CML 2.11+ /cli API when using API-token auth (e.g. "show version", "ping", "traceroute").
         Identify the node by lab UUID and node label (NOT node UUID). Node must be in BOOTED state. Returns command output text.
 
-        - Separate multiple commands with newlines.
+        - Separate multiple commands with newlines. Each output is then labelled with its command.
         - Does NOT enter configuration mode -- to change device configuration, use
           send_cli_config_command instead.
         - Optional console: pick a non-default serial console (e.g. console=1 for some Docker nodes).

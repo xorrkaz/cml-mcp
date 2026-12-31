@@ -5,8 +5,11 @@ from unittest.mock import AsyncMock, MagicMock
 
 import httpx2
 import pytest
+from fastmcp.client import Client
+from fastmcp.client.transports import FastMCPTransport
 from fastmcp.exceptions import ToolError
 
+from cml_mcp.tools import dependencies
 from cml_mcp.tools.cli import _send_cli_command_native
 
 LAB_ID = "90f84e38-a71c-4d57-8d90-00fa8a197385"
@@ -66,3 +69,31 @@ async def test_unreachable_console_server_fails_fast():
     pylab._testbed.devices = {"terminal_server": MagicMock(connections=MagicMock(cli=conn))}
     with pytest.raises(ToolError, match="Cannot reach the CML console server"):
         _check_console_server_reachable(pylab)
+
+
+@pytest.mark.mock_only
+@pytest.mark.parametrize("tool", ["send_cli_command", "send_cli_config_command"])
+@pytest.mark.parametrize(
+    "response,expected",
+    [
+        ("12:00", "12:00"),
+        ({"show clock": "12:00", "show ver": "17"}, "Command: show clock\nOutput:\n12:00\nCommand: show ver\nOutput:\n17\n"),
+        (
+            {"show clock": ["12:00", "12:01"], "show ver": "17"},
+            "Command: show clock\nOutput:\n12:00\nCommand: show clock\nOutput:\n12:01\nCommand: show ver\nOutput:\n17\n",
+        ),
+        (["12:00", "12:01"], "12:00\n12:01"),
+        ({}, ""),
+        (None, ""),
+    ],
+)
+async def test_every_cli_response_shape_reaches_the_client_as_text(
+    main_mcp_client: Client[FastMCPTransport], monkeypatch, tool, response, expected
+):
+    # Called through an MCP client, because it is the output schema check that used to reject multi-command results.
+    client = _client()
+    client._native_cli = True
+    monkeypatch.setattr(dependencies, "cml_client", client)
+    client.post.return_value = response
+    result = await main_mcp_client.call_tool(tool, {"lab_id": LAB_ID, "label": "R1", "commands": "show clock\nshow ver"})
+    assert result.data == expected
