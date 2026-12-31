@@ -30,8 +30,8 @@ The raw CML response body (e.g. a traceback, an internal path, or a validation e
 echoing request internals) must never be forwarded verbatim to the client; it is logged
 server-side only. The one part that is forwarded is the ``description`` of CML's
 documented ErrorResponse, for the 4xx codes in _DESCRIBED_CODES, because the caller
-needs it to correct the request. Response validation errors log only the tool name and
-error count.
+needs it to correct the request. Response validation errors log the names of the fields
+that failed and why, never their values.
 """
 
 import json
@@ -43,6 +43,7 @@ from fastmcp.exceptions import ToolError
 from pydantic import ValidationError
 
 from cml_mcp.cml_client import CMLTokenExpiredError
+from cml_mcp.tools.audit import clean
 
 logger = logging.getLogger("cml-mcp.tools.errors")
 
@@ -127,6 +128,11 @@ def to_tool_error(e: Exception) -> ToolError:
 
 
 def sanitize_response_validation_error(e: ValidationError, tool_name: str) -> ToolError:
-    """Report invalid upstream data without exposing rejected fields or values."""
-    logger.error("Invalid CML response for %s (validation error count: %d)", tool_name, e.error_count())
+    """Report invalid upstream data. The client learns nothing about it; the log names the failing fields, never their values."""
+    errors = e.errors(include_url=False, include_context=False, include_input=False)
+    # Unexpected field names come from CML's response, so keep them to one short, log-safe token.
+    fields = [f"{clean('.'.join(map(str, err['loc'])))} ({err['type']})" for err in errors[:_MAX_VALIDATION_ERRORS]]
+    if len(errors) > len(fields):
+        fields.append(f"and {len(errors) - len(fields)} more")
+    logger.error("Invalid CML response for %s: %s", tool_name, ", ".join(fields))
     return ToolError("CML returned an invalid response.")

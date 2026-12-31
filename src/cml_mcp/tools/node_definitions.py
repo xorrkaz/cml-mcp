@@ -192,12 +192,12 @@ def register_tools(mcp: FastMCP) -> None:  # noqa: C901
                 description="Node definition YAML as CML exports it (with id, general, device, ui, sim, boot, configuration, inherited).",
             ),
         ],
-    ) -> SerializeAsAny[NodeDefinition]:
+    ) -> str:
         """
         Create a node definition (a device type) from YAML. Admin only.
 
         Create the node definition before its image definition. Ids must be unique; check with get_cml_node_definitions.
-        To change an existing definition, use modify_cml_node_definition. Returns the stored node definition.
+        To change an existing definition, use modify_cml_node_definition. Returns the definition's id.
 
         Examples:
         - "Add this node definition YAML to CML"
@@ -208,12 +208,9 @@ def register_tools(mcp: FastMCP) -> None:  # noqa: C901
             if not await client.is_admin():
                 raise ValueError("Only CML admin users can create node definitions.")
             resp = await client.post("/node_definitions", data=body)
-            # See DEVELOPMENT.md "Object-typed return values" for why this is a dict, not a model instance.
-            return NodeDefinition(**resp).model_dump(exclude_unset=True)  # pyright: ignore[reportReturnType]
+            return str(resp["id"])
         except httpx2.HTTPStatusError as e:
             raise sanitize_http_error(e) from e
-        except ValidationError as e:
-            raise sanitize_response_validation_error(e, "create_cml_node_definition") from e
         except Exception as e:
             logger.exception("Error creating node definition")
             raise to_tool_error(e) from e
@@ -231,13 +228,13 @@ def register_tools(mcp: FastMCP) -> None:  # noqa: C901
         definition_yaml: Annotated[
             str, Field(min_length=1, description="Complete node definition YAML. Its id selects the definition to replace.")
         ],
-    ) -> SerializeAsAny[NodeDefinition]:
+    ) -> str:
         """
         Replace an existing node definition with the complete YAML given. Admin only.
 
         Anything missing from the YAML is lost, so start from get_node_definition_detail, change what is needed, and send the
         whole definition back.
-        Returns the stored node definition.
+        Returns the definition's id.
 
         Examples:
         - "Update the bogus-router node definition to use the ide disk driver"
@@ -249,12 +246,9 @@ def register_tools(mcp: FastMCP) -> None:  # noqa: C901
             if not await client.is_admin():
                 raise ValueError("Only CML admin users can modify node definitions.")
             resp = await client.put("/node_definitions", data=body)
-            # See DEVELOPMENT.md "Object-typed return values" for why this is a dict, not a model instance.
-            return NodeDefinition(**resp).model_dump(exclude_unset=True)  # pyright: ignore[reportReturnType]
+            return str(resp["id"])
         except httpx2.HTTPStatusError as e:
             raise sanitize_http_error(e) from e
-        except ValidationError as e:
-            raise sanitize_response_validation_error(e, "modify_cml_node_definition") from e
         except Exception as e:
             logger.exception("Error modifying node definition %s", body["id"])
             raise to_tool_error(e) from e

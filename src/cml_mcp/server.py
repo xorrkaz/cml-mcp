@@ -50,6 +50,7 @@ from cml_mcp.tools import (
     system,
     users_groups,
 )
+from cml_mcp.tools.compact import CompactSchemas
 
 # Set up root logging for cml-mcp and all submodules
 logger = logging.getLogger("cml-mcp")
@@ -184,4 +185,5 @@ links.register_tools(server_mcp)
 annotations.register_tools(server_mcp)
 pcap.register_tools(server_mcp)
 cli.register_tools(server_mcp)
+server_mcp.add_transform(CompactSchemas())
 logger.info("All tools registered successfully")

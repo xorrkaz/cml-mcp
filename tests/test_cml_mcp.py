@@ -941,7 +941,7 @@ async def test_system_information_does_not_expose_invalid_upstream_value(
     assert result.is_error
     assert result.structured_content is None
     assert [block.text for block in result.content if isinstance(block, TextContent)] == ["CML returned an invalid response."]
-    assert "Invalid CML response for get_cml_information (validation error count: 1)" in caplog.text
+    assert "Invalid CML response for get_cml_information: ready (bool_parsing)" in caplog.text
     assert "upstream-private-marker" not in caplog.text
 
 
@@ -1199,9 +1199,7 @@ async def test_write_cml_node_definition(main_mcp_client: Client[FastMCPTranspor
     assert len(calls) == 1
     assert calls[0][0] == "/node_definitions"
     assert calls[0][1]["id"] == "mcp-test-bogus"
-    node_def = NodeDefinition(**_structured(result))
-    assert node_def.id == "mcp-test-bogus"
-    assert node_def.ui.label == "mcp-test-bogus"
+    assert result.data == "mcp-test-bogus"
 
 
 @pytest.mark.mock_only
@@ -1352,7 +1350,8 @@ async def bogus_node_definition(main_mcp_client: Client[FastMCPTransport]) -> As
     body["id"] = definition_id
     created = await main_mcp_client.call_tool(name="create_cml_node_definition", arguments={"definition_yaml": yaml.safe_dump(body)})
     try:
-        yield _structured(created)
+        assert created.data == definition_id
+        yield _structured(await main_mcp_client.call_tool(name="get_node_definition_detail", arguments={"definition_id": definition_id}))
     finally:
         # Don't look it up first: cleanup must still happen if listing fails.
         try:

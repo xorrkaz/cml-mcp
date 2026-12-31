@@ -6,10 +6,11 @@ import json
 import httpx2
 import pytest
 from fastmcp.exceptions import ToolError
+from pydantic import BaseModel, ValidationError
 
 from cml_mcp.cml.simple_webserver.schemas.topologies import Topology
 from cml_mcp.cml_client import CMLTokenExpiredError
-from cml_mcp.tools.errors import sanitize_http_error, to_tool_error
+from cml_mcp.tools.errors import sanitize_http_error, sanitize_response_validation_error, to_tool_error
 from cml_mcp.tools.model_helpers import lenient_construct
 
 
@@ -87,3 +88,22 @@ class TestToToolError:
         assert message.startswith("Invalid Topology: ")
         assert "nodes.0" in message
         assert "s3cret" not in message
+
+
+class _Reply(BaseModel, extra="forbid"):
+    count: int
+
+
+def test_invalid_responses_log_field_names_but_not_values(caplog):
+    with pytest.raises(ValidationError) as exc:
+        _Reply(**{"count": "s3cret", "new\nfield": "s3cret"})  # pyright: ignore[reportArgumentType]
+    assert str(sanitize_response_validation_error(exc.value, "some_tool")) == "CML returned an invalid response."
+    assert "Invalid CML response for some_tool: count (int_parsing), new_field (extra_forbidden)" in caplog.text
+    assert "s3cret" not in caplog.text
+
+
+def test_invalid_response_log_is_capped(caplog):
+    with pytest.raises(ValidationError) as exc:
+        _Reply(count=1, **{f"extra{n}": n for n in range(25)})
+    sanitize_response_validation_error(exc.value, "some_tool")
+    assert "and 15 more" in caplog.text

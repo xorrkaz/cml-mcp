@@ -193,7 +193,7 @@ async def get_nodes_for_cml_lab(lab_id: UUID4Type) -> SerializeAsAny[list[Node]]
 
 **Why `SerializeAsAny`?** It preserves the model's typed JSON Schema for MCP clients but tells Pydantic to serialize the actual dict or list of dicts. Without it FastMCP tries to serialize those dicts as model instances and emits `PydanticSerializationUnexpectedValue` warnings.
 
-Catch Pydantic `ValidationError` from upstream response validation before the generic exception handler and raise `sanitize_response_validation_error(e, "tool_name") from e`. Raw validation errors can expose rejected keys and values in both MCP error text and server logs; the shared handler logs only the tool name and error count.
+Catch Pydantic `ValidationError` from upstream response validation before the generic exception handler and raise `sanitize_response_validation_error(e, "tool_name") from e`. Raw validation errors can expose rejected values in both MCP error text and server logs. The shared handler tells the client only that the response was invalid, and logs the tool name with each failing field and error type, never the values.
 
 **Dump-flag guidance:**
 
