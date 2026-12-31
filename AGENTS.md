@@ -22,7 +22,7 @@ src/cml_mcp/
     cache.py           # Thread-safe async session cache for HTTP mode
     dependencies.py    # Shared CML client dependency
     middleware.py      # HTTP middleware and ACL enforcement
-    model_helpers.py   # Lenient Pydantic construction (strips unknown fields, accepts JSON strings)
+    model_helpers.py   # Lenient Pydantic construction (strips unknown fields, accepts JSON strings, ignores nulls CML should not have sent)
     params.py          # Parameter types shared by several tools (Confirm, WaitForConvergence, WaitTimeout, Offset)
     convergence.py     # Bounded wait for labs and nodes to boot, with progress notifications
     results.py         # Paging of long lists, with a note saying what was left out

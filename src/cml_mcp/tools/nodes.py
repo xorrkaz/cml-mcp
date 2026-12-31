@@ -49,7 +49,7 @@ from cml_mcp.cml_client import CMLClient
 from cml_mcp.tools.convergence import wait_until_converged
 from cml_mcp.tools.dependencies import get_cml_client_dep
 from cml_mcp.tools.errors import sanitize_http_error, sanitize_response_validation_error, to_tool_error
-from cml_mcp.tools.model_helpers import build_payload, field_from
+from cml_mcp.tools.model_helpers import build_payload, construct_ignoring_nulls, field_from
 from cml_mcp.tools.params import DEFAULT_WAIT_TIMEOUT, Confirm, WaitForConvergence, WaitTimeout
 
 logger = logging.getLogger("cml-mcp.tools.nodes")
@@ -114,7 +114,7 @@ def register_tools(mcp: FastMCP) -> None:  # noqa: C901
                     if node["operational"].get("serial_consoles") is None:
                         node["operational"]["serial_consoles"] = []
                 # See DEVELOPMENT.md "Object-typed return values" for why this is a dict, not a model instance.
-                rnodes.append(Node(**node).model_dump(exclude_unset=True))
+                rnodes.append(construct_ignoring_nulls(Node, node).model_dump(exclude_unset=True))
             return rnodes
         except httpx2.HTTPStatusError as e:
             raise sanitize_http_error(e) from e

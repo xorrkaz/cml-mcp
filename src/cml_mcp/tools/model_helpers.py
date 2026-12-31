@@ -34,9 +34,10 @@ before calling the model constructor, so the upstream CML schemas stay strict
 while the MCP tool layer remains forgiving.
 """
 
+import copy
 import json
 import logging
-from typing import TypeVar, cast
+from typing import Any, TypeVar, cast
 
 from pydantic import AfterValidator, BaseModel, BeforeValidator, PlainValidator, ValidationError, WrapValidator
 from pydantic.fields import FieldInfo
@@ -88,6 +89,37 @@ def parse_json_arg(value: "dict | str | BaseModel") -> dict:
     raise TypeError(f"Expected dict, str, or BaseModel; got {type(value).__name__}")
 
 
+def _delete_key(data: Any, loc: tuple[int | str, ...]) -> bool:
+    """Delete the dict entry at a Pydantic error location. Returns False if the location does not lead to one."""
+    for key in loc[:-1]:
+        try:
+            data = data[key]
+        except (KeyError, IndexError, TypeError):
+            return False
+    if not isinstance(data, dict) or loc[-1] not in data:
+        return False
+    del data[loc[-1]]
+    return True
+
+
+def construct_ignoring_nulls(model_cls: type[T], data: dict) -> T:
+    """
+    Construct a model from CML data, treating a null the schema does not allow as a field that is not set.
+
+    CML can store null in fields its own schema declares as non-nullable (e.g. a node's hide_links), and one such field
+    would otherwise make a whole lab unreadable. A null in a required field is still an error, as is any other bad value.
+    """
+    try:
+        return model_cls(**data)
+    except ValidationError as ve:
+        cleaned = copy.deepcopy(data)
+        nulls = [err["loc"] for err in ve.errors(include_url=False) if err["input"] is None and _delete_key(cleaned, err["loc"])]
+        if not nulls:
+            raise
+        logger.debug("Ignoring null %s fields: %s", model_cls.__name__, nulls)
+        return model_cls(**cleaned)
+
+
 def lenient_construct(model_cls: type[T], data: "dict | str") -> T:
     """
     Construct a Pydantic model from a dict, stripping unknown fields.
@@ -112,7 +144,7 @@ def lenient_construct(model_cls: type[T], data: "dict | str") -> T:
     cleaned = {k: v for k, v in data.items() if k in known}
 
     try:
-        return model_cls(**cleaned)
+        return construct_ignoring_nulls(model_cls, cleaned)
     except ValidationError as ve:
         # Re-raise with context about which model failed
         raise ValidationError.from_exception_data(
