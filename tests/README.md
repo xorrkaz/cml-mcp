@@ -168,7 +168,7 @@ mv .inline-snapshot/external/<hash>.json tests/mocks/get_labs.json
 
 ### Mock-Compatible Tests (14 in mock mode)
 
-- `test_list_tools` - Verify available MCP tools (currently asserts 62)
+- `test_list_tools` - Verify available MCP tools (currently asserts 63)
 - `test_get_cml_labs` - List all labs
 - `test_get_cml_users` - List all users
 - `test_get_cml_groups` - List all groups
@@ -195,6 +195,7 @@ mv .inline-snapshot/external/<hash>.json tests/mocks/get_labs.json
 - `test_add_annotation_to_cml_lab` - Add text/rectangle/ellipse/line annotations to labs
 - `test_connect_two_nodes` - Create links between nodes
 - `test_get_nodes_for_cml_lab` - Get nodes (creates test lab first)
+- `test_extract_cml_node_configuration_live` - Change a running node and check that extraction updates its stored configuration
 - `test_download_lab_topology_live` - Download topology against live server
 - `test_clone_cml_lab_live` - Clone a lab against live server
 - `test_create_and_delete_node_definition_live` - Create a made-up node definition with a random id, then delete it

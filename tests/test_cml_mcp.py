@@ -34,6 +34,7 @@ from typing import Any
 from unittest.mock import AsyncMock, Mock
 from uuid import uuid4
 
+import httpx2
 import pytest
 import yaml
 from fastmcp.client import Client
@@ -987,6 +988,68 @@ async def test_get_nodes_for_cml_lab(main_mcp_client: Client[FastMCPTransport], 
     for node in nodes_result.data:
         node = _to_model(node, Node)
         assert isinstance(node, Node)
+
+
+@pytest.mark.mock_only
+async def test_extract_cml_node_configuration(main_mcp_client: Client[FastMCPTransport], monkeypatch):
+    lab_id, node_id = str(uuid4()), str(uuid4())
+    calls = _record_puts(monkeypatch)
+
+    result = await main_mcp_client.call_tool(name="extract_cml_node_configuration", arguments={"lab_id": lab_id, "node_id": node_id})
+
+    assert result.data is True
+    assert calls == [f"/labs/{lab_id}/nodes/{node_id}/extract_configuration"]
+
+
+@pytest.mark.mock_only
+async def test_extract_cml_node_configuration_reports_why_cml_refused(main_mcp_client: Client[FastMCPTransport], monkeypatch):
+    """Not every node type supports extraction, so the caller must see CML's reason rather than a success."""
+    request = httpx2.Request("PUT", "https://cml.example.com/api/v0/labs")
+    response = httpx2.Response(400, request=request, json={"code": 400, "description": "Extraction is not supported."})
+    error = httpx2.HTTPStatusError("400 error", request=request, response=response)
+    monkeypatch.setattr(_mock_client(), "put", AsyncMock(side_effect=error))
+
+    with pytest.raises(ToolError, match="HTTP error 400: .*CML says: Extraction is not supported."):
+        await main_mcp_client.call_tool(name="extract_cml_node_configuration", arguments={"lab_id": str(uuid4()), "node_id": str(uuid4())})
+
+
+@pytest.mark.live_only
+async def test_extract_cml_node_configuration_live(main_mcp_client: Client[FastMCPTransport], created_lab: UUID4Type):
+    """A change made on the running node reaches the stored configuration only after extraction."""
+    lab_id = created_lab
+    label = "MCP Test Node 1"
+    marker = "set-before-extraction"
+
+    async def stored_topology() -> str:
+        result = await main_mcp_client.call_tool(name="download_lab_topology", arguments={"lab_id": lab_id})
+        assert isinstance(result.content[0], TextContent)
+        return result.content[0].text
+
+    node_result = await main_mcp_client.call_tool(
+        name="add_node_to_cml_lab",
+        arguments={
+            "lab_id": lab_id,
+            "node_definition": "iol-xe",
+            "label": label,
+            "x": 100,
+            "y": 100,
+            "configuration": "hostname MCP-Test-Node-1\ninterface Ethernet0/0\nip address 192.0.2.1 255.255.255.0\nno shut\n!end\n",
+        },
+    )
+    assert isinstance(node_result.content[0], TextContent)
+    node_id = node_result.content[0].text
+
+    await main_mcp_client.call_tool(name="start_cml_node", arguments={"lab_id": lab_id, "node_id": node_id, "wait_for_convergence": True})
+    await main_mcp_client.call_tool(
+        name="send_cli_config_command",
+        arguments={"lab_id": lab_id, "label": label, "commands": f"interface Ethernet0/0\ndescription {marker}"},
+    )
+    assert marker not in await stored_topology()
+
+    result = await main_mcp_client.call_tool(name="extract_cml_node_configuration", arguments={"lab_id": lab_id, "node_id": node_id})
+
+    assert result.data is True
+    assert marker in await stored_topology()
 
 
 @pytest.mark.mock_only

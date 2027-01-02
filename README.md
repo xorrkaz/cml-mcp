@@ -86,7 +86,7 @@ The easiest way to get started is using `uvx` with Claude Desktop (or other MCP-
 
 ## Available MCP Tools
 
-The server provides 62 MCP tools organized into the following categories:
+The server provides 63 MCP tools organized into the following categories:
 
 ### Lab Management
 
@@ -111,6 +111,7 @@ The server provides 62 MCP tools organized into the following categories:
 - **modify_cml_node** - Update node properties
 - **get_nodes_for_cml_lab** - Get all nodes in a lab with operational data
 - **configure_cml_node** - Set node startup configuration
+- **extract_cml_node_configuration** - Save a running node's current configuration as its startup (day0) configuration in CML; not all node types support this
 - **start_cml_node** - Start a specific node; can wait for it to boot, for up to `wait_timeout` seconds (default 600)
 - **stop_cml_node** - Stop a specific node
 - **wipe_cml_node** - Wipe node data (destructive; requires confirm=true)
@@ -199,6 +200,7 @@ Here are some example prompts to try:
 - "Configure OSPF area 0 on both routers"
 - "Start all nodes in the lab"
 - "Show me the OSPF neighbors on Router1"
+- "Save Router1's running config as its startup config in CML"
 - "Start a packet capture on the link between the routers"
 
 **Onboarding an Image (admin):**

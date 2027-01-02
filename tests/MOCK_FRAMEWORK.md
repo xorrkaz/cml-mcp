@@ -57,7 +57,7 @@ The mock framework is implemented in `tests/conftest.py` and consists of:
 
 **Mock-Compatible Tests (14 pass in mock mode)**:
 
-- ✅ test_list_tools (asserts the registered tool count, currently 62)
+- ✅ test_list_tools (asserts the registered tool count, currently 63)
 - ✅ test_get_cml_labs
 - ✅ test_get_cml_users
 - ✅ test_get_cml_groups
@@ -84,6 +84,7 @@ The mock framework is implemented in `tests/conftest.py` and consists of:
 - 🔴 test_add_annotation_to_cml_lab (marked `live_only`)
 - 🔴 test_connect_two_nodes (marked `live_only`)
 - 🔴 test_get_nodes_for_cml_lab (marked `live_only`)
+- 🔴 test_extract_cml_node_configuration_live (marked `live_only`)
 - 🔴 test_download_lab_topology_live (marked `live_only`)
 - 🔴 test_clone_cml_lab_live (marked `live_only`)
 
