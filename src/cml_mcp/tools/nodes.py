@@ -437,7 +437,7 @@ def register_tools(mcp: FastMCP) -> None:  # noqa: C901
         Node must be BOOTED. Not all node types support this; if unsupported, an error is returned. Returns true, not the configuration.
 
         - Does NOT save the configuration on the device itself. It does not replace "write memory" or "copy running-config
-          startup-config"; run that with send_cli_command if the device should keep its changes across a reload.
+          startup-config". If the device should keep its changes across a reload, run "write memory" with send_cli_command.
         - REPLACES the stored day0 configuration, including any comments in it, and keeps no copy. If the old one may matter, save it
           with download_lab_topology first.
         - Saves only what the device shows in its running configuration. On IOS switches in VTP server mode (the usual default)

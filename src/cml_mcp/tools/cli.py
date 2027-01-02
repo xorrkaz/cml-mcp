@@ -52,6 +52,7 @@ logger = logging.getLogger("cml-mcp.tools.cli")
 
 
 CONSOLE_SERVER_CONNECT_TIMEOUT = 5  # seconds
+CLI_API_TIMEOUT = 300  # seconds; the most CML allows. CML keeps the console locked for this long when a command hangs.
 
 Console = Annotated[int, Field(description="Serial console index. 0 is the main console; some Docker-based nodes have a second one at 1.")]
 
@@ -189,8 +190,8 @@ async def _send_cli_command_native(
     try:
         results = await client.post(
             f"/labs/{lab_id}/nodes/{node_id}/cli",
-            data={"config_command": config_command, "command": command, "serial_port": console, "timeout": 300},
-            timeout=310,  # Slightly above the server-side max CLI timeout (300s).
+            data={"config_command": config_command, "command": command, "serial_port": console, "timeout": CLI_API_TIMEOUT},
+            timeout=CLI_API_TIMEOUT + 10,
         )
         return _format_cli_output(results)
     except httpx2.HTTPStatusError as e:
@@ -198,6 +199,15 @@ async def _send_cli_command_native(
             raise ToolError(
                 "This CML server has no /cli API (added in CML 2.11), and PyATS needs a username and password. "
                 "Authenticate with CML_USERNAME/CML_PASSWORD (or an X-Authorization Basic header) to use CLI commands on this server."
+            ) from e
+        if e.response.status_code == 504:  # The gateway gave up, but CML is still running the command and holds the console.
+            logger.warning("CLI request for node %s in lab %s timed out at the CML gateway", label, lab_id)
+            raise ToolError(
+                "CML did not return a result in time (HTTP 504). The command may still be running, or waiting at an interactive prompt "
+                'such as "[confirm]" or "[yes/no]". Do not retry it: CLI calls to this node can fail with "Console operation already '
+                f'in progress" for about {CLI_API_TIMEOUT // 60} minutes. Use get_console_log to see what the node is waiting for. '
+                "If it is a prompt, tell the user what it asks and have them answer it in the CML console: that frees the console early. "
+                "Then check with get_console_log that the device prompt is back before sending more commands."
             ) from e
         raise
 
@@ -304,6 +314,8 @@ def register_tools(mcp: FastMCP) -> None:
         - Separate multiple commands with newlines. Each output is then labelled with its command.
         - Does NOT enter configuration mode -- to change device configuration, use
           send_cli_config_command instead.
+        - Commands that ask for confirmation can't be answered and will hang (e.g. "clear ip ospf process", "reload").
+          Use a form that doesn't prompt if there is one; otherwise, ask the user to run the command in the CML console.
         - Optional console: pick a non-default serial console (e.g. console=1 for some Docker nodes).
 
         Note: most exec commands are read-only (show/ping/traceroute), but a few (e.g. "reload",
@@ -335,6 +347,8 @@ def register_tools(mcp: FastMCP) -> None:
 
         - Separate multiple commands with newlines.
         - Enters configuration mode automatically -- DO NOT include "configure terminal" or "end".
+        - Rejected lines may not raise an error. Read the output, and note that later lines may still be applied.
+        - Commands that ask for confirmation can't be answered and will hang. Ask the user to run them in the CML console.
         - Optional console: pick a non-default serial console (e.g. console=1 for some Docker nodes).
 
         CRITICAL: Modifies device configuration. Review commands carefully before executing, and

@@ -48,6 +48,21 @@ async def test_native_cli_404_explains_cml_version():
         await _send_cli_command_native(client, LAB_ID, "R1", "show version", False, 0)
 
 
+@pytest.mark.mock_only
+@pytest.mark.parametrize("tool", ["send_cli_command", "send_cli_config_command"])
+async def test_gateway_timeout_warns_against_a_retry(main_mcp_client: Client[FastMCPTransport], monkeypatch, tool):
+    client = _client()
+    client._native_cli = True
+    client.post.side_effect = httpx2.HTTPStatusError("slow", request=MagicMock(), response=MagicMock(status_code=504, text="nginx"))
+    monkeypatch.setattr(dependencies, "cml_client", client)
+    with pytest.raises(
+        ToolError, match="HTTP 504.*Do not retry it.*about 5 minutes.*get_console_log.*answer it in the CML console"
+    ) as exc_info:
+        await main_mcp_client.call_tool(tool, {"lab_id": LAB_ID, "label": "R1", "commands": "clear ip ospf process"})
+    assert "nginx" not in str(exc_info.value)
+    client.post.assert_awaited_once()
+
+
 @pytest.mark.parametrize(
     "version,expected", [("2.11.0+build.4", True), ("2.12.1", True), ("2.10.1+build.21", False), ("2.9.1+build.7", False)]
 )
