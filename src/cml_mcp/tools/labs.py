@@ -377,7 +377,7 @@ def register_tools(mcp: FastMCP) -> None:  # noqa: C901
 
         Required: lab (title, version), nodes (id, x, y, label, node_definition, interfaces),
         links (id, i1, i2, n1, n2). Optional: annotations, smart_annotations.
-        Supports RAM, CPU, images, MAC addresses, link conditioning, and node startup configs.
+        Supports RAM, CPU, images, MAC addresses, link conditioning, and node day0 (initial boot) configs.
 
         Examples:
         - "Create a full CML lab with 2 routers, 1 switch, and a firewall in a hub-spoke"

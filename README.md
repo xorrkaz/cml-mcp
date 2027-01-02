@@ -23,7 +23,7 @@ This is accomplished through the [Model Context Protocol (MCP)](https://modelcon
 - **Visual Annotations:** Add visual elements (text, rectangles, ellipses, lines) to lab topologies for documentation and organization.
 - **Link Management:** Connect nodes, configure link conditioning (bandwidth, latency, jitter, loss), and control link states.
 - **Packet Capture:** Start, stop, and retrieve packet captures (PCAP) from network links for traffic analysis with Wireshark or other tools.
-- **Node Configuration:** Configure node startup configurations and send CLI commands to running devices.
+- **Node Configuration:** Set node day0 (initial boot) configurations and send CLI commands to running devices.
 - **Run Commands on Devices:** MCP clients can execute commands on virtual devices within CML labs. CML 2.11 and later run them through the CML API; older versions need [PyATS](https://developer.cisco.com/pyats/) on the machine running this server.
 - **Console Log Access:** Retrieve console logs from running nodes for troubleshooting and monitoring, with support for selecting specific serial console ports.
 - **Modular Architecture:** Tools are organized into logical modules (labs, nodes, links, pcap, etc.) for maintainability and extensibility.
@@ -110,8 +110,8 @@ The server provides 63 MCP tools organized into the following categories:
 - **add_node_to_cml_lab** - Add a node to a lab
 - **modify_cml_node** - Update node properties
 - **get_nodes_for_cml_lab** - Get all nodes in a lab with operational data
-- **configure_cml_node** - Set node startup configuration
-- **extract_cml_node_configuration** - Save a running node's current configuration as its startup (day0) configuration in CML; not all node types support this
+- **configure_cml_node** - Set the day0 (initial boot) configuration of a node
+- **extract_cml_node_configuration** - Copy a running node's current configuration into its day0 configuration on the CML controller, replacing the stored one. Does not save the configuration on the device (`write memory`). Not all node types support this
 - **start_cml_node** - Start a specific node; can wait for it to boot, for up to `wait_timeout` seconds (default 600)
 - **stop_cml_node** - Stop a specific node
 - **wipe_cml_node** - Wipe node data (destructive; requires confirm=true)
@@ -200,7 +200,7 @@ Here are some example prompts to try:
 - "Configure OSPF area 0 on both routers"
 - "Start all nodes in the lab"
 - "Show me the OSPF neighbors on Router1"
-- "Save Router1's running config as its startup config in CML"
+- "Update Router1's day0 config in CML with its running config"
 - "Start a packet capture on the link between the routers"
 
 **Onboarding an Image (admin):**

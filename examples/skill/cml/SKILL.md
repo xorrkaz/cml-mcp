@@ -25,7 +25,7 @@ Default sequence:
    4. **If two or more definitions with images share the same vendor and device family as the requested device** (matching the family name in the definition name or the description's product line — e.g. "a Cisco router" matching `iol-xe`, `iosv`, `csr1000v`, `cat8000v`), list each one by its exact name and ask the user to choose before proceeding. Do not silently choose the first match.
    5. Otherwise, use the single matching definition.
    6. For which definition to recommend as the default among installed options (e.g. `iol-xe` for routers, `ioll2-xe` for switches), see `references/node_selection_guidance.md`.
-3. `add_node_to_cml_lab` per device. Set `label`, `node_definition`, and `x`/`y` (see Layout). If you already know the startup config, you can pass it here as `configuration` instead of calling `configure_cml_node` later. Each add auto-creates that definition's default interfaces.
+3. `add_node_to_cml_lab` per device. Set `label`, `node_definition`, and `x`/`y` (see Layout). If you already know the day0 (initial boot) config, you can pass it here as `configuration` instead of calling `configure_cml_node` later. Each add auto-creates that definition's default interfaces.
 4. Connect nodes (see Connecting nodes — this is the step most often done wrong).
 5. Apply configuration (see Configuration).
 6. Start nodes when the user wants the lab running. Before starting a node, read its current state with `get_nodes_for_cml_lab`. If it is already BOOTED, skip the start call and report that. If the state cannot be read, report that and do not start it. To start an entire lab, use `start_cml_lab(lab_id)`. To start nodes in a specific order (e.g., core infrastructure before edge devices), call `start_cml_node(lab_id, node_id)` sequentially, using `wait_for_convergence=true` on each node before starting the next when a later node depends on an earlier one being reachable. If the wait times out, the node is still booting: check on it, do not start it again. See `references/operations.md` for full lifecycle details.
@@ -42,7 +42,7 @@ If the user references an existing lab by name or description, call `get_cml_lab
 
 To change what is already there, use `modify_cml_lab` (title, description, notes, owner) and `modify_cml_node` (label, position, resources, tags, image, ...). Only the fields you pass are changed. Don't delete and recreate a node just to rename, move, or resize it.
 
-To copy a lab, use `clone_cml_lab`. To back one up, use `download_lab_topology`, which returns YAML to save as a file. It holds the configurations CML has stored, not unsaved changes on running devices.
+To copy a lab, use `clone_cml_lab`. To back one up, use `download_lab_topology`, which returns YAML to save as a file. Both use the configurations CML has stored, not unsaved changes on running devices; see "Keeping live changes" under Configuration.
 
 ## Connecting nodes (prescriptive — follow exactly)
 
@@ -80,20 +80,29 @@ Pick the tool by scenario; each row is independent:
 
 | Scenario | Tool | Node state required | Node identity arg |
 |---|---|---|---|
-| Initial/startup config | `configure_cml_node` | DEFINED_ON_CORE | UUID (`node_id`) |
+| Day0 (initial boot) config | `configure_cml_node` | DEFINED_ON_CORE | UUID (`node_id`) |
 | Live incremental config | `send_cli_config_command` | BOOTED | `label` |
 | Live exec/show commands | `send_cli_command` | BOOTED | `label` |
-| Save running config as startup config | `extract_cml_node_configuration` | BOOTED | UUID (`node_id`) |
+| Copy running config into the day0 config | `extract_cml_node_configuration` | BOOTED | UUID (`node_id`) |
 
 Notes: `configure_cml_node`'s `config` arg is a plain string of CLI lines. With `send_cli_config_command`, send config lines _without_ `configure terminal`/`end` — the tool handles mode entry. Both CLI tools take several commands in one call, one per line. Their output is not shortened, so prefer targeted commands (`show ip route ospf`) over huge ones (`show tech-support`). Confirm with the user before changing a running device's configuration, or running an exec command that disrupts it (`reload`, `clear ...`, `debug ...`).
 
-When the user just wants a working baseline, prefer seeding startup configs on DEFINED_ON_CORE nodes (newly added or wiped), then start the lab — rather than booting everything and configuring live.
+When the user just wants a working baseline, prefer seeding day0 configs on DEFINED_ON_CORE nodes (newly added or wiped), then start the lab — rather than booting everything and configuring live.
 
-**Generating the baseline:** `scripts/base_config.py` emits a minimal, valid startup config for common node types (`iol-xe`, `ioll2-xe`, and the Alpine-based `alpine`/`server`/`desktop`) — setting the hostname, a `cisco`/`cisco` admin user, and `example.com` domain. Run `uv run scripts/base_config.py --node-type <type> --hostname <name> --interface-count <n>` and feed the output to `configure_cml_node`, then layer task-specific config on top. It matters most for `iol-xe`: IOS XE drops into the interactive initial-configuration dialog on first boot unless every ethernet interface already has some config present, and the script pre-seeds those interface stanzas (grouped in modules of 4) to prevent it. Alpine-based nodes get a shell script sourced at boot, not IOS CLI — configure their IP addresses with the Linux `ip` command.
+**Generating the baseline:** `scripts/base_config.py` emits a minimal, valid day0 config for common node types (`iol-xe`, `ioll2-xe`, and the Alpine-based `alpine`/`server`/`desktop`) — setting the hostname, a `cisco`/`cisco` admin user, and `example.com` domain. Run `uv run scripts/base_config.py --node-type <type> --hostname <name> --interface-count <n>` and feed the output to `configure_cml_node`, then layer task-specific config on top. It matters most for `iol-xe`: IOS XE drops into the interactive initial-configuration dialog on first boot unless every ethernet interface already has some config present, and the script pre-seeds those interface stanzas (grouped in modules of 4) to prevent it. Alpine-based nodes get a shell script sourced at boot, not IOS CLI — configure their IP addresses with the Linux `ip` command.
 
-**Keeping live changes:** changes made with `send_cli_config_command` exist only on the running node. CML's stored day0 config — which `download_lab_topology` exports and a wiped node boots from — still holds the old version. Call `extract_cml_node_configuration` to copy the running config into it. This overwrites the stored day0 config on the CML controller, so do it when the user wants the changes kept after the node is wiped, not automatically. Not all node types support it; if it returns an error, report it.
+**Keeping live changes:** changes made with `send_cli_config_command` exist only on the running node. There are two separate places to keep them:
 
-**Changing config after a node has booted:** `configure_cml_node` won't work on a running node — it needs DEFINED_ON_CORE state. Two options: for incremental changes to a live device, use `send_cli_config_command` (this is the usual path — don't wipe just to tweak config). To replace the _startup_ config wholesale, the node must return to DEFINED_ON_CORE, which means wiping it — a destructive step: confirm with the user, then `stop_cml_node` → `wipe_cml_node` (with `confirm=true`) → `configure_cml_node` → `start_cml_node`.
+- **On the device:** `write memory` (or the platform's equivalent) through `send_cli_command` saves them to the device's own startup config. They survive a reload or a stop and start, but not a wipe, and are not exported.
+- **On the CML controller:** the day0 config, described next. `extract_cml_node_configuration` updates only this one; it does not save anything on the device.
+
+The day0 config — which `download_lab_topology` exports and a wiped node boots from — still holds the old version. Call `extract_cml_node_configuration` to copy the running config into it. Do it when the user wants the changes kept after a wipe or included in an export or clone, not automatically. Not all node types support it; if it returns an error, report it. Before extracting, know that:
+
+- It **replaces** the stored config with the full running config and keeps no copy. If the stored one was written by hand or has comments, save it with `download_lab_topology` first.
+- **VLAN definitions can be lost.** An IOS switch in VTP server mode (the usual default) keeps VLANs outside its running config. Access-port settings are saved, but VLAN names are not, and a VLAN with no access port may disappear entirely. Check with `show vtp status` and `show vlan brief`, and tell the user which VLANs are affected. With their agreement, `vtp mode transparent` puts the definitions into the running config so that they are extracted too. Otherwise, recreate the VLANs after the wipe or in the clone.
+- It also saves the console settings the CLI tools apply when they connect, such as `no logging console` and `exec-timeout 0 0`. If the user wants log messages on the console in later boots, tell them to add `logging console` back to the stored config; setting it through the CLI tools doesn't last, because each connection turns it off again.
+
+**Changing config after a node has booted:** `configure_cml_node` won't work on a running node — it needs DEFINED_ON_CORE state. Two options: for incremental changes to a live device, use `send_cli_config_command` (this is the usual path — don't wipe just to tweak config). To replace the _day0_ config wholesale, the node must return to DEFINED_ON_CORE, which means wiping it — a destructive step: confirm with the user, then `stop_cml_node` → `wipe_cml_node` (with `confirm=true`) → `configure_cml_node` → `start_cml_node`.
 
 ## Verifying and troubleshooting
 
@@ -111,7 +120,7 @@ Every `wipe_*` and `delete_*` tool is irreversible and takes a `confirm` argumen
 2. Tell the user exactly what will be destroyed and get an explicit "yes".
 3. Call it again with `confirm=true`.
 
-Never pass `confirm=true` on the first call unless the user has already approved that exact action, and never wipe/delete as an implicit cleanup step. Before destroying a lab the user may want back, offer `download_lab_topology` as a backup. It contains the stored startup configs, so to include live changes, run `extract_cml_node_configuration` on the running nodes first.
+Never pass `confirm=true` on the first call unless the user has already approved that exact action, and never wipe/delete as an implicit cleanup step. Before destroying a lab the user may want back, offer `download_lab_topology` as a backup. It contains the stored day0 configs, so to include live changes, run `extract_cml_node_configuration` on the running nodes first.
 
 Wiping needs the lab or node to be stopped first. `delete_cml_lab` and `delete_cml_node` stop and wipe it themselves.
 
@@ -134,4 +143,4 @@ Wiping needs the lab or node to be stopped first. `delete_cml_lab` and `delete_c
 
 ## Helper scripts
 
-- `scripts/base_config.py` — generates a minimal, boot-safe startup config for `iol-xe`, `ioll2-xe`, and Alpine-based (`alpine`/`server`/`desktop`) nodes. Run `uv run scripts/base_config.py --node-type <type> --hostname <name> --interface-count <n>` and pass the output to `configure_cml_node`. See **Configuration** for when to use it.
+- `scripts/base_config.py` — generates a minimal, boot-safe day0 config for `iol-xe`, `ioll2-xe`, and Alpine-based (`alpine`/`server`/`desktop`) nodes. Run `uv run scripts/base_config.py --node-type <type> --hostname <name> --interface-count <n>` and pass the output to `configure_cml_node`. See **Configuration** for when to use it.

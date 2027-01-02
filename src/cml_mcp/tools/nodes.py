@@ -290,14 +290,15 @@ def register_tools(mcp: FastMCP) -> None:  # noqa: C901
         config: NodeConfigurationContent,
     ) -> bool:
         """
-        Set the startup configuration for a node by lab and node UUID. The `config` is a plain
+        Set the day0 (initial boot) configuration of a node by lab and node UUID. CML stores it and the node boots from it
+        when it is new or wiped. The `config` is a plain
         string of device CLI commands. Node must be in the DEFINED_ON_CORE state (newly added or wiped).
 
         Prefer this over starting the node and using send_cli_command -- it is faster and avoids
         needing the node to be running.
 
         Examples:
-        - "Set the startup config for R1 in lab abc123"
+        - "Set the initial config for R1 in lab abc123"
         - "Apply this bootstrap config to the ASAv node"
         - "Load the IOS config onto router xyz"
         """
@@ -430,14 +431,24 @@ def register_tools(mcp: FastMCP) -> None:  # noqa: C901
     @mcp.tool(annotations={"title": "Extract day0 configuration from a CML node", "readOnlyHint": False, "destructiveHint": False})
     async def extract_cml_node_configuration(lab_id: UUID4Type, node_id: UUID4Type) -> bool:
         """
-        Sync the day0 (initial boot) configuration of a node by lab and node UUID. This updates the CML controller day0
-        configuration with what is currently running on the node. Node must be running.  Not all node types support this; if unsupported,
-        an error is returned.
+        Copy a running node's current configuration into its day0 configuration, by lab and node UUID. The day0 configuration is
+        stored on the CML controller, not on the device. It is the one configure_cml_node sets: the node boots from it after a wipe,
+        and exports and clones include it.
+        Node must be BOOTED. Not all node types support this; if unsupported, an error is returned. Returns true, not the configuration.
+
+        - Does NOT save the configuration on the device itself. It does not replace "write memory" or "copy running-config
+          startup-config"; run that with send_cli_command if the device should keep its changes across a reload.
+        - REPLACES the stored day0 configuration, including any comments in it, and keeps no copy. If the old one may matter, save it
+          with download_lab_topology first.
+        - Saves only what the device shows in its running configuration. On IOS switches in VTP server mode (the usual default)
+          that leaves out VLAN definitions: VLAN names, and possibly whole VLANs, are missing after a wipe or in a clone. Tell the user.
+        - Also saves the console settings the CLI tools apply when they connect, such as "no logging console" and "exec-timeout 0 0".
+          With those, log messages no longer appear on the console on later boots.
 
         Examples:
-        - "Sync the day0 config for node R1"
-        - "Extract node R1's running config and save it as the day0 config"
-        - "Update the initial configuration for R1 with its current running config"
+        - "Update R1's day0 config in CML with its running config"
+        - "Extract the day0 config from node R1"
+        - "Keep the changes I made on R1 after a wipe"
         """
         client = get_cml_client_dep()
         try:
