@@ -87,7 +87,7 @@ def _structured(result: CallToolResult) -> dict[str, Any]:
 async def test_list_tools(main_mcp_client: Client[FastMCPTransport]):
     list_tools = await main_mcp_client.list_tools()
 
-    assert len(list_tools) == snapshot(62)
+    assert len(list_tools) == snapshot(63)
 
 
 async def test_get_cml_labs(main_mcp_client: Client[FastMCPTransport], created_lab: UUID4Type):

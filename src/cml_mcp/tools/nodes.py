@@ -426,3 +426,25 @@ def register_tools(mcp: FastMCP) -> None:  # noqa: C901
         except Exception as e:
             logger.exception("Error deleting CML node %s in lab %s", node_id, lab_id)
             raise to_tool_error(e) from e
+
+    @mcp.tool(annotations={"title": "Extract day0 configuration from a CML node", "readOnlyHint": False, "destructiveHint": False})
+    async def extract_cml_node_configuration(lab_id: UUID4Type, node_id: UUID4Type) -> bool:
+        """
+        Sync the day0 (initial boot) configuration of a node by lab and node UUID. This updates the CML controller day0
+        configuration with what is currently running on the node. Node must be running.  Not all node types support this; if unsupported,
+        an error is returned.
+
+        Examples:
+        - "Sync the day0 config for node R1"
+        - "Extract node R1's running config and save it as the day0 config"
+        - "Update the initial configuration for R1 with its current running config"
+        """
+        client = get_cml_client_dep()
+        try:
+            await client.put(f"/labs/{lab_id}/nodes/{node_id}/extract_configuration")
+            return True
+        except httpx2.HTTPStatusError as e:
+            raise sanitize_http_error(e) from e
+        except Exception as e:
+            logger.exception("Error extracting configuration for CML node %s in lab %s", node_id, lab_id)
+            raise to_tool_error(e) from e
