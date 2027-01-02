@@ -27,7 +27,7 @@ Read this only when importing a complete, user-supplied topology in one call. Fo
 - Node `id` and interface `id` are *your* local identifiers, referenced by links. They are not the UUIDs CML returns; CML assigns real UUIDs on import.
 - Each link's `n1`/`n2` are node ids and `i1`/`i2` are the interface ids on those nodes. The referenced interfaces must exist in the corresponding node's `interfaces` array.
 - Interface `type` is `physical` or `loopback`. Physical interfaces consume slots; create enough for the links you define.
-- Optional per-node: `ram` (MB), `cpus`, `cpu_limit` (20–100), `data_volume`/`boot_disk_size` (GB), `image_definition`, `tags`, `parameters`, `priority`, `configuration` (day0 config as a string, or `[{ "name": "day0-config", "content": "..." }]`).
+- Optional per-node: `ram` (MB), `cpus`, `cpu_limit` (20–100), `data_volume`/`boot_disk_size` (GB), `image_definition`, `tags`, `parameters`, `priority`, `configuration` (day0 config as a string, or `[{ "name": "Main", "content": "..." }]`). `Main` means the definition's main config file; otherwise use the exact file name from `get_node_definition_detail` (e.g. `ios_config.txt`). CML silently discards a file with any other name, and the node boots without its config.
 - Optional per-link: `label`, and `conditioning` (see `operations.md` for the impairment fields).
 - `annotations` and `smart_annotations` are lists; see `annotations-and-layout.md`. Each entry in `annotations` also needs a `type`: `text`, `rectangle`, `ellipse` or `line`.
 
